@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use dispatch2::{DispatchQueue, DispatchTime};
 use marathon_core::protocol::{Holder, Request, Status};
-use marathon_core::rules::{Rules, Verdict};
-use marathon_core::{RuleHold, TimeZone, Timestamp, Until};
-use marathon_engine::Engine;
+use marathon_core::rules::Rules;
+use marathon_core::{TimeZone, Timestamp, Until};
 use marathon_engine::ipc::Server;
+use marathon_engine::{Engine, store, walltime_at, walltime_in};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -47,14 +47,13 @@ struct Ivars {
     icons: Icons,
     /// Bumped on every refresh so stale countdown ticks do nothing.
     tick: Cell<u64>,
-    /// Something to tell the user (a failed turn-on, a battery stop),
-    /// shown atop the menu until the next toggle.
+    /// Why the last attempt to turn on failed, shown until the next change.
     error: RefCell<Option<String>>,
     rules: RefCell<Rules>,
-    /// Whether the last verdict was a battery stop, so it acts once.
-    battery_low: Cell<bool>,
-    /// Bumped on every evaluation so stale schedule timers do nothing.
-    schedule_tick: Cell<u64>,
+    /// The schedule edge a timer is armed for; other timers do nothing.
+    schedule_edge: Cell<Option<Timestamp>>,
+    /// Whether an evaluation is queued, so bursts of events run one.
+    evaluation_queued: Cell<bool>,
     prefs: RefCell<Option<Prefs>>,
 }
 
@@ -99,10 +98,12 @@ define_class!(
         #[unsafe(method(toggleScreen:))]
         fn toggle_screen(&self, _sender: &NSMenuItem) {
             settings::flip_let_screen_sleep();
-            // Apply the new mode to a running session, keeping its end time.
+            // Apply the new mode to a running session, keeping its end time,
+            // and to a trigger hold.
             if let Some(s) = self.engine().status().session {
                 self.start(s.until);
             }
+            self.evaluate();
         }
 
         #[unsafe(method(toggleAtLaunch:))]
@@ -144,8 +145,12 @@ define_class!(
                 }
                 None => return,
             };
-            if let Err(e) = triggers::save(&rules) {
-                *self.ivars().error.borrow_mut() = Some(format!("Couldn't save triggers: {e}"));
+            if let Err(e) = store::save(&store::rules_path(), &rules) {
+                let problem = format!("Couldn't save the triggers: {e}");
+                if let Some(p) = self.ivars().prefs.borrow().as_ref() {
+                    p.problem.setStringValue(&NSString::from_str(&problem));
+                }
+                return;
             }
             *self.ivars().rules.borrow_mut() = rules;
             self.close_triggers();
@@ -160,7 +165,7 @@ define_class!(
         /// Any watched app launched or quit, or the Mac woke.
         #[unsafe(method(worldChanged:))]
         fn world_changed(&self, _note: &NSNotification) {
-            self.evaluate();
+            evaluate_soon();
         }
 
         #[unsafe(method(quit:))]
@@ -175,24 +180,37 @@ thread_local! {
     static CONTROLLER: OnceCell<Retained<Controller>> = const { OnceCell::new() };
 }
 
-/// Refreshes the controller on the main thread if `tick` is still current
-/// (or always, for `None`). Callable from any thread.
-fn refresh_on_main(tick: Option<u64>, after: Option<DispatchTime>) {
+/// Runs `f` with the controller on the main thread, right away or at
+/// `when`. Callable from any thread.
+fn on_main(when: Option<DispatchTime>, f: impl FnOnce(&Controller) + Send + 'static) {
     let work = move || {
         CONTROLLER.with(|c| {
-            if let Some(c) = c.get()
-                && tick.is_none_or(|t| t == c.ivars().tick.get())
-            {
-                c.refresh();
+            if let Some(c) = c.get() {
+                f(c);
             }
         });
     };
-    match after {
+    match when {
         Some(when) => {
             let _ = DispatchQueue::main().after(when, work);
         }
         None => DispatchQueue::main().exec_async(work),
     }
+}
+
+/// Re-evaluates the triggers soon; a burst of events (a display plugged
+/// in, several apps launching) runs one evaluation. Main thread only.
+fn evaluate_soon() {
+    CONTROLLER.with(|c| {
+        if let Some(c) = c.get()
+            && !c.ivars().evaluation_queued.replace(true)
+        {
+            on_main(Some(walltime_in(Duration::from_millis(100))), |c| {
+                c.ivars().evaluation_queued.set(false);
+                c.evaluate();
+            });
+        }
+    });
 }
 
 fn minutes_of(item: &NSMenuItem) -> u64 {
@@ -217,9 +235,9 @@ impl Controller {
             icons,
             tick: Cell::new(0),
             error: RefCell::new(None),
-            rules: RefCell::new(triggers::load()),
-            battery_low: Cell::new(false),
-            schedule_tick: Cell::new(0),
+            rules: RefCell::new(store::load(&store::rules_path())),
+            schedule_edge: Cell::new(None),
+            evaluation_queued: Cell::new(false),
             prefs: RefCell::new(None),
         });
         // SAFETY: NSObject's init has this signature.
@@ -307,8 +325,11 @@ impl Controller {
         if let Some(left) = remaining {
             // Redraw just after the shown (rounded-up) minute changes.
             let wait = next_minute_change(left) + Duration::from_millis(50);
-            let nanos = i64::try_from(wait.as_nanos()).unwrap_or(i64::MAX);
-            refresh_on_main(Some(tick), Some(DispatchTime::WALLTIME_NOW.time(nanos)));
+            on_main(Some(walltime_in(wait)), move |c| {
+                if c.ivars().tick.get() == tick {
+                    c.refresh();
+                }
+            });
         }
     }
 
@@ -379,54 +400,30 @@ impl Controller {
     /// Runs the rules on the current world and applies the verdict, then
     /// arms a timer for the schedule's next start or end.
     fn evaluate(&self) {
-        let rules = self.ivars().rules.borrow().clone();
+        let rules = self.ivars().rules.borrow();
         let world = triggers::world(&rules);
-        let verdict = rules.evaluate(&world);
-        let low = matches!(verdict, Verdict::BatteryLow(_));
-        let result = match verdict {
-            Verdict::Hold(reason) => self.engine().set_rule(Some(RuleHold {
-                mode: rules.mode,
-                reason,
-            })),
-            Verdict::Idle => self.engine().set_rule(None),
-            // Act once, when the charge first drops below the line, so the
-            // user can still turn Marathon on by hand afterwards.
-            Verdict::BatteryLow(pct) => {
-                if !self.ivars().battery_low.get() {
-                    self.engine().stop();
-                    *self.ivars().error.borrow_mut() =
-                        Some(format!("Turned off: battery at {pct}%"));
-                }
-                self.engine().set_rule(None)
-            }
-        };
-        self.ivars().battery_low.set(low);
+        let result = self
+            .engine()
+            .apply(rules.evaluate(&world), settings::mode());
         if let Err(e) = result {
             *self.ivars().error.borrow_mut() = Some(format!("A trigger couldn't turn on: {e}"));
         }
 
-        let tick = self.ivars().schedule_tick.get().wrapping_add(1);
-        self.ivars().schedule_tick.set(tick);
         let tz = TimeZone::system();
-        let next = rules
+        let edge = rules
             .schedule
             .as_ref()
             .and_then(|s| s.next_edge(world.now))
             .and_then(|edge| tz.to_timestamp(edge).ok());
-        if let Some(at) = next {
-            let nanos = i64::try_from(at.duration_since(Timestamp::now()).as_nanos())
-                .unwrap_or(i64::MAX)
-                .max(0);
-            let _ =
-                DispatchQueue::main().after(DispatchTime::WALLTIME_NOW.time(nanos), move || {
-                    CONTROLLER.with(|c| {
-                        if let Some(c) = c.get()
-                            && c.ivars().schedule_tick.get() == tick
-                        {
-                            c.evaluate();
-                        }
-                    });
-                });
+        if edge != self.ivars().schedule_edge.replace(edge)
+            && let Some(at) = edge
+        {
+            on_main(Some(walltime_at(at, Timestamp::now())), move |c| {
+                if c.ivars().schedule_edge.get() == Some(at) {
+                    c.ivars().schedule_edge.set(None);
+                    c.evaluate();
+                }
+            });
         }
     }
 
@@ -455,15 +452,8 @@ impl Controller {
                 );
             }
         }
-        fn evaluate_now() {
-            CONTROLLER.with(|c| {
-                if let Some(c) = c.get() {
-                    c.evaluate();
-                }
-            });
-        }
-        marathon_sensors::watch_power(evaluate_now);
-        marathon_sensors::watch_displays(evaluate_now);
+        marathon_sensors::watch_power(evaluate_soon);
+        marathon_sensors::watch_displays(evaluate_soon);
     }
 
     /// The first line of the menu and the tooltip: the last error, if any,
@@ -479,9 +469,10 @@ impl Controller {
         ) {
             (Some(s), Some(when), _) => format!("{}: {when}", s.mode.describe()),
             (None, _, Some(t)) => format!("On by itself while {t}"),
-            _ => match &status.paused_trigger {
-                Some(p) => format!("Off; the trigger \"{p}\" is paused until that changes"),
-                None => "Marathon is off: your Mac sleeps normally".into(),
+            _ => match (&status.paused_trigger, status.battery_low) {
+                (Some(p), _) => format!("Off; the trigger \"{p}\" is paused until that changes"),
+                (None, Some(pct)) => format!("Turned off at {pct}% battery to save power"),
+                (None, None) => "Marathon is off: your Mac sleeps normally".into(),
             },
         }
     }
@@ -567,7 +558,10 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let engine = Engine::new(Holder::App, Box::new(|_| refresh_on_main(None, None)));
+    let engine = Engine::new(
+        Holder::App,
+        Box::new(|_| on_main(None, Controller::refresh)),
+    );
     match Server::take_over(&engine) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return,

@@ -141,6 +141,7 @@ dependencies = [
  "dispatch2",
  "marathon-core",
  "marathon-power",
+ "serde_json",
 ]
 
 [[package]]

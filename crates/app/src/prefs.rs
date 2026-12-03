@@ -1,7 +1,7 @@
 //! The Triggers window: a small hand-built AppKit form that edits `Rules`.
 
 use marathon_core::rules::{Day, Rules, Schedule};
-use marathon_core::{Mode, Until};
+use marathon_core::{Until, format_time};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, sel};
@@ -12,7 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, ns_string};
 
 const WIDTH: f64 = 500.0;
-const HEIGHT: f64 = 420.0;
+const HEIGHT: f64 = 390.0;
 const LEFT: f64 = 24.0;
 
 /// The open window and the controls read back on Save.
@@ -25,63 +25,60 @@ pub struct Prefs {
     days: Vec<Retained<NSButton>>,
     start: Retained<NSTextField>,
     end: Retained<NSTextField>,
-    screen: Retained<NSButton>,
     battery: Retained<NSButton>,
     battery_pct: Retained<NSTextField>,
     pub problem: Retained<NSTextField>,
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
-    NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
-}
-
-fn place(content: &NSView, view: &NSView, frame: NSRect) {
-    view.setFrame(frame);
-    content.addSubview(view);
-}
-
-fn label(
-    content: &NSView,
-    text: &str,
-    frame: NSRect,
+/// Places controls in the window's content view. `x` counts from the left
+/// margin; `row` counts 30 pt lines down from the top.
+struct Form {
+    content: Retained<NSView>,
     mtm: MainThreadMarker,
-) -> Retained<NSTextField> {
-    let l = NSTextField::labelWithString(&NSString::from_str(text), mtm);
-    place(content, &l, frame);
-    l
 }
 
-fn field(
-    content: &NSView,
-    text: &str,
-    hint: &str,
-    frame: NSRect,
-    mtm: MainThreadMarker,
-) -> Retained<NSTextField> {
-    let f = NSTextField::textFieldWithString(&NSString::from_str(text), mtm);
-    f.setPlaceholderString(Some(&NSString::from_str(hint)));
-    place(content, &f, frame);
-    f
-}
+impl Form {
+    fn frame(x: f64, row: f64, w: f64, h: f64) -> NSRect {
+        let y = HEIGHT - 44.0 - row * 30.0 - (h - 20.0) / 2.0;
+        NSRect::new(NSPoint::new(LEFT + x, y), NSSize::new(w, h))
+    }
 
-fn checkbox(
-    content: &NSView,
-    title: &str,
-    on: bool,
-    frame: NSRect,
-    mtm: MainThreadMarker,
-) -> Retained<NSButton> {
-    // SAFETY: no target or action; the state is read back on Save.
-    let b = unsafe {
-        NSButton::checkboxWithTitle_target_action(&NSString::from_str(title), None, None, mtm)
-    };
-    b.setState(if on {
-        NSControlStateValueOn
-    } else {
-        NSControlStateValueOff
-    });
-    place(content, &b, frame);
-    b
+    fn place(&self, view: &NSView, frame: NSRect) {
+        view.setFrame(frame);
+        self.content.addSubview(view);
+    }
+
+    fn label(&self, text: &str, x: f64, row: f64, w: f64) -> Retained<NSTextField> {
+        let l = NSTextField::labelWithString(&NSString::from_str(text), self.mtm);
+        self.place(&l, Self::frame(x, row, w, 20.0));
+        l
+    }
+
+    fn field(&self, text: &str, hint: &str, x: f64, row: f64, w: f64) -> Retained<NSTextField> {
+        let f = NSTextField::textFieldWithString(&NSString::from_str(text), self.mtm);
+        f.setPlaceholderString(Some(&NSString::from_str(hint)));
+        self.place(&f, Self::frame(x, row, w, 24.0));
+        f
+    }
+
+    fn checkbox(&self, title: &str, on: bool, x: f64, row: f64, w: f64) -> Retained<NSButton> {
+        // SAFETY: no target or action; the state is read back on Save.
+        let b = unsafe {
+            NSButton::checkboxWithTitle_target_action(
+                &NSString::from_str(title),
+                None,
+                None,
+                self.mtm,
+            )
+        };
+        b.setState(if on {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+        self.place(&b, Self::frame(x, row, w, 20.0));
+        b
+    }
 }
 
 fn checked(b: &NSButton) -> bool {
@@ -101,7 +98,7 @@ impl Prefs {
         let window = unsafe {
             let w = NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                rect(0.0, 0.0, WIDTH, HEIGHT),
+                NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, HEIGHT)),
                 NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
                 NSBackingStoreType::Buffered,
                 false,
@@ -110,113 +107,72 @@ impl Prefs {
             w
         };
         window.setTitle(ns_string!("Marathon Triggers"));
-        let content = window.contentView().expect("a window has a content view");
-        let row = |n: f64| HEIGHT - 44.0 - n * 30.0;
+        let form = Form {
+            content: window.contentView().expect("a window has a content view"),
+            mtm,
+        };
 
-        label(
-            &content,
-            "Keep the Mac awake by itself when:",
-            rect(LEFT, row(0.0), 440.0, 20.0),
-            mtm,
-        );
-        label(
-            &content,
-            "Any of these apps is running:",
-            rect(LEFT + 20.0, row(1.0), 200.0, 20.0),
-            mtm,
-        );
-        let apps = field(
-            &content,
+        form.label("Keep the Mac awake by itself when:", 0.0, 0.0, 440.0);
+        form.label("Any of these apps is running:", 20.0, 1.0, 200.0);
+        let apps = form.field(
             &rules.apps.join(", "),
             "Xcode, Zoom, com.apple.Keynote",
-            rect(LEFT + 210.0, row(1.0) - 2.0, 240.0, 24.0),
-            mtm,
+            210.0,
+            1.0,
+            240.0,
         );
-        let ac = checkbox(
-            &content,
+        let ac = form.checkbox(
             "The power adapter is connected",
             rules.on_ac_power,
-            rect(LEFT + 18.0, row(2.0), 400.0, 20.0),
-            mtm,
+            18.0,
+            2.0,
+            400.0,
         );
-        let display = checkbox(
-            &content,
+        let display = form.checkbox(
             "An external display is connected",
             rules.external_display,
-            rect(LEFT + 18.0, row(3.0), 400.0, 20.0),
-            mtm,
+            18.0,
+            3.0,
+            400.0,
         );
-        let schedule = rules.schedule.clone().unwrap_or(Schedule {
-            days: Day::ALL[..5].to_vec(),
-            start: jiff::civil::time(9, 0, 0, 0),
-            end: jiff::civil::time(18, 0, 0, 0),
-        });
-        let scheduled = checkbox(
-            &content,
+        let schedule = rules.schedule.clone().unwrap_or_else(Schedule::workday);
+        let scheduled = form.checkbox(
             "On a schedule, from",
             rules.schedule.is_some(),
-            rect(LEFT + 18.0, row(4.0), 160.0, 20.0),
-            mtm,
+            18.0,
+            4.0,
+            160.0,
         );
-        let start = field(
-            &content,
-            &schedule.start.strftime("%H:%M").to_string(),
-            "09:00",
-            rect(LEFT + 180.0, row(4.0) - 2.0, 64.0, 24.0),
-            mtm,
-        );
-        label(
-            &content,
-            "to",
-            rect(LEFT + 252.0, row(4.0), 24.0, 20.0),
-            mtm,
-        );
-        let end = field(
-            &content,
-            &schedule.end.strftime("%H:%M").to_string(),
-            "18:00",
-            rect(LEFT + 278.0, row(4.0) - 2.0, 64.0, 24.0),
-            mtm,
-        );
+        let start = form.field(&format_time(schedule.start), "09:00", 180.0, 4.0, 64.0);
+        form.label("to", 252.0, 4.0, 24.0);
+        let end = form.field(&format_time(schedule.end), "18:00", 278.0, 4.0, 64.0);
         let days = Day::ALL
             .iter()
             .enumerate()
             .map(|(i, d)| {
-                checkbox(
-                    &content,
-                    d.short(),
-                    schedule.days.contains(d),
-                    rect(LEFT + 38.0 + i as f64 * 62.0, row(5.0), 60.0, 20.0),
-                    mtm,
-                )
+                let x = 38.0 + i as f64 * 62.0;
+                form.checkbox(d.short(), schedule.days.contains(d), x, 5.0, 60.0)
             })
             .collect();
 
-        let screen = checkbox(
-            &content,
-            "Let the screen turn off while a trigger keeps the Mac awake",
-            rules.mode == Mode::System,
-            rect(LEFT, row(6.5), 440.0, 20.0),
-            mtm,
-        );
-        let battery = checkbox(
-            &content,
+        let battery = form.checkbox(
             "On battery, turn everything off below",
             rules.stop_below_battery.is_some(),
-            rect(LEFT, row(7.5), 270.0, 20.0),
-            mtm,
+            0.0,
+            6.5,
+            270.0,
         );
         let pct = rules.stop_below_battery.unwrap_or(20).to_string();
-        let battery_pct = field(
-            &content,
-            &pct,
-            "20",
-            rect(LEFT + 272.0, row(7.5) - 2.0, 44.0, 24.0),
-            mtm,
+        let battery_pct = form.field(&pct, "20", 272.0, 6.5, 44.0);
+        form.label("%", 320.0, 6.5, 20.0);
+        form.label(
+            "Menu setting \u{201c}Let Screen Turn Off\u{201d} applies to triggers too.",
+            0.0,
+            7.5,
+            452.0,
         );
-        label(&content, "%", rect(LEFT + 320.0, row(7.5), 20.0, 20.0), mtm);
 
-        let problem = label(&content, "", rect(LEFT, 52.0, 452.0, 20.0), mtm);
+        let problem = form.label("", 0.0, 8.5, 452.0);
         // SAFETY: the target is the app controller, which outlives the window,
         // and both selectors are implemented by it.
         let (save, cancel) = unsafe {
@@ -237,8 +193,9 @@ impl Prefs {
         };
         save.setKeyEquivalent(ns_string!("\r"));
         cancel.setKeyEquivalent(ns_string!("\u{1b}"));
-        place(&content, &save, rect(WIDTH - 110.0, 14.0, 90.0, 30.0));
-        place(&content, &cancel, rect(WIDTH - 206.0, 14.0, 90.0, 30.0));
+        let button = |x: f64| NSRect::new(NSPoint::new(x, 14.0), NSSize::new(90.0, 30.0));
+        form.place(&save, button(WIDTH - 110.0));
+        form.place(&cancel, button(WIDTH - 206.0));
 
         window.center();
         Prefs {
@@ -250,7 +207,6 @@ impl Prefs {
             days,
             start,
             end,
-            screen,
             battery,
             battery_pct,
             problem,
@@ -303,11 +259,6 @@ impl Prefs {
             external_display: checked(&self.display),
             schedule,
             stop_below_battery,
-            mode: if checked(&self.screen) {
-                Mode::System
-            } else {
-                Mode::Display
-            },
         })
     }
 }

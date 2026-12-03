@@ -149,7 +149,12 @@ fn parse_clock(s: &str) -> Option<Time> {
 
 /// A deadline as a local 24-hour clock time, e.g. `17:30`.
 pub fn format_clock(at: Timestamp, tz: &TimeZone) -> String {
-    tz.to_datetime(at).strftime("%H:%M").to_string()
+    format_time(tz.to_datetime(at).time())
+}
+
+/// A time of day on the 24-hour clock, e.g. `09:00`.
+pub fn format_time(t: jiff::civil::Time) -> String {
+    t.strftime("%H:%M").to_string()
 }
 
 /// Short human form of what is left: `2h 05m`, `14m`, `45s`.

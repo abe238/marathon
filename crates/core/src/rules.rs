@@ -2,10 +2,10 @@
 //! and when to stop to save the battery. Pure logic over a snapshot of the
 //! world, so every rule tests without a Mac.
 
-use jiff::civil::{DateTime, Time, Weekday};
+use jiff::civil::{DateTime, Time, Weekday, time};
 use serde::{Deserialize, Serialize};
 
-use crate::Mode;
+use crate::format_time;
 
 /// The user's triggers. Stored as JSON; every field is optional on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -21,8 +21,6 @@ pub struct Rules {
     pub schedule: Option<Schedule>,
     /// On battery, stop everything once the charge falls below this percent.
     pub stop_below_battery: Option<u8>,
-    /// What a trigger keeps awake.
-    pub mode: Mode,
 }
 
 /// Days and hours, e.g. weekdays 09:00 to 18:00. An end at or before the
@@ -96,11 +94,11 @@ impl Rules {
         {
             return Verdict::BatteryLow(pct);
         }
-        if let Some(app) = self.apps.iter().find(|want| {
-            w.running_apps
-                .iter()
-                .any(|running| running.eq_ignore_ascii_case(want.trim()))
-        }) {
+        if let Some(app) = self
+            .apps
+            .iter()
+            .find(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
+        {
             return Verdict::Hold(format!("{} is running", app.trim()));
         }
         if self.on_ac_power && w.on_ac_power {
@@ -118,7 +116,32 @@ impl Rules {
     }
 }
 
+impl Rules {
+    /// Whether a running app, by name or bundle id, is one a rule watches.
+    pub fn watches_app(&self, running: &str) -> bool {
+        self.apps.iter().any(|want| matches_app(want, running))
+    }
+
+    /// Whether any rule reads the power source or battery.
+    pub fn watches_power(&self) -> bool {
+        self.on_ac_power || self.stop_below_battery.is_some()
+    }
+}
+
+fn matches_app(want: &str, running: &str) -> bool {
+    running.eq_ignore_ascii_case(want.trim())
+}
+
 impl Schedule {
+    /// Weekdays, 09:00 to 18:00.
+    pub fn workday() -> Schedule {
+        Schedule {
+            days: Day::ALL[..5].to_vec(),
+            start: time(9, 0, 0, 0),
+            end: time(18, 0, 0, 0),
+        }
+    }
+
     fn overnight(&self) -> bool {
         self.end <= self.start
     }
@@ -162,8 +185,8 @@ impl Schedule {
         };
         format!(
             "{days} {}–{}",
-            self.start.strftime("%H:%M"),
-            self.end.strftime("%H:%M")
+            format_time(self.start),
+            format_time(self.end)
         )
     }
 }
@@ -174,14 +197,6 @@ mod tests {
 
     fn dt(s: &str) -> DateTime {
         s.parse().unwrap()
-    }
-
-    fn workday() -> Schedule {
-        Schedule {
-            days: Day::ALL[..5].to_vec(),
-            start: "09:00".parse().unwrap(),
-            end: "18:00".parse().unwrap(),
-        }
     }
 
     fn world() -> World {
@@ -255,7 +270,7 @@ mod tests {
 
     #[test]
     fn schedule_hours_and_days() {
-        let s = workday();
+        let s = Schedule::workday();
         assert!(s.contains(dt("2026-12-03T09:00"))); // Thu
         assert!(s.contains(dt("2026-12-03T17:59")));
         assert!(!s.contains(dt("2026-12-03T18:00")));
@@ -279,7 +294,7 @@ mod tests {
 
     #[test]
     fn next_edge_finds_the_next_boundary() {
-        let s = workday();
+        let s = Schedule::workday();
         assert_eq!(
             s.next_edge(dt("2026-12-03T12:00")),
             Some(dt("2026-12-03T18:00"))
@@ -290,7 +305,7 @@ mod tests {
         );
         let none = Schedule {
             days: vec![],
-            ..workday()
+            ..Schedule::workday()
         };
         assert_eq!(none.next_edge(dt("2026-12-03T12:00")), None);
     }
@@ -299,9 +314,9 @@ mod tests {
     fn rules_json_is_forgiving() {
         let r: Rules = serde_json::from_str(r#"{"apps":["Zoom"]}"#).unwrap();
         assert_eq!(r.apps, vec!["Zoom"]);
-        assert_eq!(r.mode, Mode::Display);
+        assert!(r.watches_app("zoom") && !r.watches_power());
         let full = Rules {
-            schedule: Some(workday()),
+            schedule: Some(Schedule::workday()),
             stop_below_battery: Some(20),
             ..r
         };

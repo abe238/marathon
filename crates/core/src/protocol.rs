@@ -38,6 +38,9 @@ pub struct Status {
     pub trigger: Option<String>,
     /// A trigger the user turned off; it stays off until its reason changes.
     pub paused_trigger: Option<String>,
+    /// The battery level Marathon turned off at, while still below the line.
+    #[serde(default)]
+    pub battery_low: Option<u8>,
     pub remaining_secs: Option<u64>,
     /// Who serves, or `None` when nothing is running.
     pub holder: Option<Holder>,
@@ -52,6 +55,7 @@ impl Status {
             active: keeper.wanted().is_some(),
             trigger: keeper.rule().map(|r| r.reason.clone()),
             paused_trigger: keeper.paused().map(str::to_owned),
+            battery_low: keeper.battery_low(),
             remaining_secs: session
                 .as_ref()
                 .and_then(|s| s.remaining(now))
@@ -82,6 +86,7 @@ impl Status {
             session: None,
             trigger: None,
             paused_trigger: None,
+            battery_low: None,
             remaining_secs: None,
             holder: None,
             pid: None,

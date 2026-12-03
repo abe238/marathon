@@ -335,6 +335,9 @@ fn describe(s: &Status) -> String {
         if let Some(p) = &s.paused_trigger {
             text += &format!(" The trigger \"{p}\" is paused until that changes.");
         }
+        if let Some(pct) = s.battery_low {
+            text += &format!(" Marathon turned off at {pct}% battery to save power.");
+        }
         return text;
     }
     let mut what = Vec::new();

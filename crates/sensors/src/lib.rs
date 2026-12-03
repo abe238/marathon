@@ -170,16 +170,24 @@ pub fn external_display() -> bool {
         .any(|&id| unsafe { CGDisplayIsBuiltin(id) } == 0)
 }
 
-extern "C" fn power_changed(context: *mut c_void) {
-    // SAFETY: `context` is the `fn()` passed to `watch_power`.
+/// Calls the `fn()` a watcher was registered with.
+fn call(context: *mut c_void) {
+    // SAFETY: every context is the `fn()` passed to a `watch_*` function.
     let f: fn() = unsafe { std::mem::transmute::<*mut c_void, fn()>(context) };
     f();
 }
 
-extern "C" fn displays_changed(_display: u32, _flags: u32, context: *mut c_void) {
-    // SAFETY: `context` is the `fn()` passed to `watch_displays`.
-    let f: fn() = unsafe { std::mem::transmute::<*mut c_void, fn()>(context) };
-    f();
+extern "C" fn power_changed(context: *mut c_void) {
+    call(context);
+}
+
+/// Set on the callback sent before a reconfiguration; a second one follows.
+const BEGIN_CONFIGURATION: u32 = 1;
+
+extern "C" fn displays_changed(_display: u32, flags: u32, context: *mut c_void) {
+    if flags & BEGIN_CONFIGURATION == 0 {
+        call(context);
+    }
 }
 
 /// Calls `f` on the main run loop whenever the power source or battery
