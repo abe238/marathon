@@ -68,20 +68,28 @@ The app and the command are the same switch. Turn it on in one, turn it off in t
 
 ## Install
 
-There's no download yet, so you build it. It takes about a minute, which is faster than
-`npm install`. You need
-[Rust](https://rustup.rs), Apple's Command Line Tools (`xcode-select --install`), and two
-small tools from Homebrew:
+Pick your favorite. Apple Silicon, macOS 14 or later.
 
 ```
-brew install just librsvg
+curl -fsSL https://marathon.abediaz.ai/install.sh | sh   # menu bar app + command
+brew install abe238/tap/marathon                         # Homebrew
+npx marathon-mac on 2h                                   # npm, no install
+uvx marathon-mac ai                                      # Python, no install
+cargo install marathon-cli                               # build the command from source
+```
+
+The curl script puts Marathon in `~/Applications` and the command in `~/.local/bin`, after
+checking the download's checksum. npm, uv/pipx and cargo give you the command only; the
+menu bar app comes with curl and Homebrew.
+
+Rather build it yourself? You need [Rust](https://rustup.rs), Apple's Command Line Tools
+(`xcode-select --install`), and `brew install just librsvg`. Then:
+
+```
 git clone https://github.com/abe238/marathon
 cd marathon
 just install
 ```
-
-That puts Marathon in your Applications folder and the `marathon` command in
-`~/.local/bin`. Needs macOS 14 or later on an Apple Silicon Mac.
 
 ## How it works (for the curious)
 

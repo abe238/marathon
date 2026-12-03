@@ -214,14 +214,17 @@ until 18:00). Held by the Marathon menu bar app.</span>
 <section class="band" id="install">
   <div class="in split">
     <div>
-      <h2>Install in a minute. Faster than npm install.</h2>
-      <p>No download yet, so you build it. You need Rust and Apple's Command Line Tools. Then three lines, and Marathon lands in your Applications folder.</p>
-      <p>Prefer to read it first? It's all on GitHub, Apache 2.0.</p>
+      <h2>Install in one line. Faster than npm install.</h2>
+      <p>The curl line installs the menu bar app and the <code>marathon</code> command, after checking the download's checksum. Homebrew does both too. npm, uv and cargo give you just the command, which is all your agent needs.</p>
+      <p>Apple Silicon, macOS 14 or later. Prefer to read it first? It's all on GitHub, Apache 2.0.</p>
     </div>
-    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> brew install just librsvg
-<span class="p">$</span> git clone https://github.com/abe238/marathon
-<span class="p">$</span> cd marathon && just install
-<span class="ok">installed ~/Applications/Marathon.app</span></pre></div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> curl -fsSL https://marathon.abediaz.ai/install.sh | sh
+<span class="ok">Installed. Look for the shoe in your menu bar.</span>
+<span class="c"># or</span>
+<span class="p">$</span> brew install abe238/tap/marathon
+<span class="p">$</span> npx marathon-mac on 2h
+<span class="p">$</span> uvx marathon-mac ai
+<span class="p">$</span> cargo install marathon-cli</pre></div>
   </div>
 </section>
 

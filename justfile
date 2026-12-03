@@ -90,3 +90,28 @@ install: bundle
     ln -sf ~/Applications/Marathon.app/Contents/Helpers/marathon ~/.local/bin/marathon
     open ~/Applications/Marathon.app
     echo "installed ~/Applications/Marathon.app and ~/.local/bin/marathon"
+
+asset := "Marathon-macos-arm64.tar.gz"
+
+# Package dist/Marathon.app, publish a GitHub release, and fill in the Homebrew formula.
+release: bundle
+    #!/usr/bin/env bash
+    set -euo pipefail
+    v={{version}}
+    COPYFILE_DISABLE=1 tar -C dist -czf "dist/{{asset}}" Marathon.app
+    shasum -a 256 "dist/{{asset}}" | cut -d' ' -f1 > "dist/{{asset}}.sha256"
+    gh release create "v$v" "dist/{{asset}}" "dist/{{asset}}.sha256" --title "Marathon $v" --generate-notes
+    sed -e "s/@VERSION@/$v/g" -e "s/@SHA256@/$(cat dist/{{asset}}.sha256)/g" packaging/homebrew/marathon.rb > dist/marathon.rb
+    echo "released v$v; copy dist/marathon.rb to abe238/homebrew-tap Formula/marathon.rb"
+
+# Publish the CLI to crates.io (cargo install marathon-cli), dependencies first.
+publish-crates:
+    for c in core power sensors engine cli; do cargo publish -p marathon-$c; done
+
+# Publish the npm wrapper (npx marathon-mac) at this version.
+publish-npm:
+    cd packaging/npm && npm version {{version}} --no-git-tag-version --allow-same-version && npm publish --access public
+
+# Publish the PyPI wrapper (uvx marathon-mac) at this version.
+publish-pypi:
+    cd packaging/pypi && sed -i '' 's/^version = .*/version = "{{version}}"/' pyproject.toml && rm -rf dist && uvx --from build pyproject-build && uvx twine upload dist/*

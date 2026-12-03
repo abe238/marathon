@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "marathon-mac"
+version = "0.1.0"
+description = "Keep your Mac awake while AI agents and local models work. The marathon command, prebuilt."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.9"
+keywords = ["macos", "caffeinate", "keep-awake", "ai-agents", "claude-code", "codex"]
+classifiers = [
+  "Environment :: MacOS X",
+  "Operating System :: MacOS",
+  "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://marathon.abediaz.ai"
+Source = "https://github.com/abe238/marathon"
+
+[project.scripts]
+marathon = "marathon_mac:main"
