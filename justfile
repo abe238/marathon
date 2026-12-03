@@ -89,10 +89,7 @@ install: bundle
     cp -R "{{app}}" ~/Applications/Marathon.app
     mkdir -p ~/.local/bin
     ln -sf ~/Applications/Marathon.app/Contents/Helpers/marathon ~/.local/bin/marathon
-    # With Open at Login on, start it through its launch agent so launchd
-    # restarts it if it crashes; otherwise just open it.
-    agent=gui/$(id -u)/com.github.abe238.marathon.agent
-    if launchctl print "$agent" >/dev/null 2>&1; then launchctl kickstart "$agent"; else open ~/Applications/Marathon.app; fi
+    open ~/Applications/Marathon.app
     echo "installed ~/Applications/Marathon.app and ~/.local/bin/marathon"
 
 asset := "Marathon-macos-arm64.tar.gz"

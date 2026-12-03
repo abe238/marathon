@@ -14,7 +14,15 @@ pub fn world(rules: &Rules, ai_working: bool) -> World {
         NSWorkspace::sharedWorkspace()
             .runningApplications()
             .iter()
-            .flat_map(|app| [app.localizedName(), app.bundleIdentifier()])
+            // An app goes by its name, its bundle id, or its file name
+            // ("Visual Studio Code" for an app that calls itself "Code").
+            .flat_map(|app| {
+                let file = app
+                    .bundleURL()
+                    .and_then(|u| u.URLByDeletingPathExtension())
+                    .and_then(|u| u.lastPathComponent());
+                [app.localizedName(), app.bundleIdentifier(), file]
+            })
             .flatten()
             .map(|s| s.to_string())
             .filter(|s| rules.watches_app(s))

@@ -363,11 +363,16 @@ fn run_command(mode: Mode, argv: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::from(exit_code(status)))
 }
 
-/// AI-aware mode's settings, from the triggers the app saved.
+/// AI-aware mode's settings, from the triggers the app saved. With
+/// neither category picked there, `marathon ai` watches both.
 fn ai_settings() -> ai::Settings {
-    store::load::<Rules>(&store::rules_path())
-        .unwrap_or_default()
-        .ai_settings()
+    let rules = store::load::<Rules>(&store::rules_path()).unwrap_or_default();
+    let mut settings = rules.ai_settings();
+    if !rules.ai_aware() {
+        settings.agents = true;
+        settings.local = true;
+    }
+    settings
 }
 
 /// One look at the AI tools, the GPU and the Mac's CPU.

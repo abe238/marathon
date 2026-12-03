@@ -72,34 +72,86 @@ pub fn set_click_minutes(minutes: u64) {
     defaults().setInteger_forKey(m, &NSString::from_str(CLICK_MINUTES));
 }
 
-/// Open at Login is a launch agent rather than a plain login item, so
-/// launchd also starts Marathon again if it crashes.
-fn login_service() -> Retained<SMAppService> {
-    // SAFETY: a plain class getter; the plist ships in the bundle.
+/// Whether this build carries a real signature (a team ID), not an
+/// ad-hoc one.
+fn signed_by_a_team() -> bool {
+    use std::ffi::c_void;
+    type CFTypeRef = *const c_void;
+    #[link(name = "Security", kind = "framework")]
+    unsafe extern "C" {
+        fn SecCodeCopySelf(flags: u32, code: *mut CFTypeRef) -> i32;
+        fn SecCodeCopySigningInformation(code: CFTypeRef, flags: u32, info: *mut CFTypeRef) -> i32;
+        static kSecCodeInfoTeamIdentifier: CFTypeRef;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFDictionaryGetValue(dict: CFTypeRef, key: CFTypeRef) -> CFTypeRef;
+        fn CFRelease(cf: CFTypeRef);
+    }
+    const SIGNING_INFORMATION: u32 = 1 << 1;
+    // SAFETY: each call gets valid out-pointers; what Copy returns is
+    // released once, and the team ID is only checked for presence.
     unsafe {
-        SMAppService::agentServiceWithPlistName(ns_string!(
-            "com.github.abe238.marathon.agent.plist"
-        ))
+        let mut code: CFTypeRef = std::ptr::null();
+        if SecCodeCopySelf(0, &mut code) != 0 || code.is_null() {
+            return false;
+        }
+        let mut info: CFTypeRef = std::ptr::null();
+        let ok = SecCodeCopySigningInformation(code, SIGNING_INFORMATION, &mut info) == 0
+            && !info.is_null();
+        let team = ok && !CFDictionaryGetValue(info, kSecCodeInfoTeamIdentifier).is_null();
+        if !info.is_null() {
+            CFRelease(info);
+        }
+        CFRelease(code);
+        team
     }
 }
 
-/// Moves an Open at Login set up by an earlier version (a plain login
-/// item) to the launch agent.
-pub fn migrate_open_at_login() {
-    // SAFETY: plain calls on the main app service and the agent.
+/// The service behind Open at Login. A signed build uses a launch agent,
+/// so launchd also starts Marathon again if it crashes. An ad-hoc build
+/// (built from source) uses a plain login item: macOS pins a launch agent
+/// to the exact build it first saw, so after an update it would no longer
+/// start at all.
+fn login_service() -> Retained<SMAppService> {
+    // SAFETY: plain class getters; the agent's plist ships in the bundle.
     unsafe {
-        let old = SMAppService::mainAppService();
-        if old.status() != SMAppServiceStatus::Enabled {
+        if signed_by_a_team() {
+            SMAppService::agentServiceWithPlistName(ns_string!(
+                "com.github.abe238.marathon.agent.plist"
+            ))
+        } else {
+            SMAppService::mainAppService()
+        }
+    }
+}
+
+/// Keeps Open at Login on across builds that use the other service.
+pub fn migrate_open_at_login() {
+    // SAFETY: plain calls on the two login services.
+    unsafe {
+        let main = SMAppService::mainAppService();
+        let agent = SMAppService::agentServiceWithPlistName(ns_string!(
+            "com.github.abe238.marathon.agent.plist"
+        ));
+        let (want, other) = if signed_by_a_team() {
+            (agent, main)
+        } else {
+            (main, agent)
+        };
+        if other.status() != SMAppServiceStatus::Enabled {
             return;
         }
-        if let Err(e) = login_service().registerAndReturnError() {
+        if want.status() != SMAppServiceStatus::Enabled
+            && let Err(e) = want.registerAndReturnError()
+        {
             eprintln!(
                 "Marathon: can't move Open at Login: {}",
                 e.localizedDescription()
             );
             return;
         }
-        let _ = old.unregisterAndReturnError();
+        let _ = other.unregisterAndReturnError();
     }
 }
 

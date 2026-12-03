@@ -21,8 +21,10 @@ pub struct Rules {
     pub schedule: Option<Schedule>,
     /// On battery, stop everything once the charge falls below this percent.
     pub stop_below_battery: Option<u8>,
-    /// Stay awake while AI agents or local models are working.
-    pub ai_aware: bool,
+    /// Stay awake while AI agents (Claude Code, Codex, Cursor, …) work.
+    pub ai_agents: bool,
+    /// Stay awake while local models (Ollama, MLX, LM Studio, …) work.
+    pub ai_local: bool,
     /// Minutes AI tools and the Mac must stay quiet before it may sleep.
     pub ai_quiet_minutes: u32,
     /// The Mac's CPU use, in percent of all cores, that counts as quiet.
@@ -109,7 +111,7 @@ impl Rules {
             .filter(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
             .map(|app| format!("{} is running", app.trim()))
             .collect();
-        if self.ai_aware && w.ai_working {
+        if self.ai_aware() && w.ai_working {
             // One steady reason, so turning off pauses AI-aware mode as a
             // whole, whichever tool is busy next.
             reasons.push(AI_REASON.into());
@@ -141,7 +143,8 @@ impl Default for Rules {
             external_display: false,
             schedule: None,
             stop_below_battery: None,
-            ai_aware: false,
+            ai_agents: false,
+            ai_local: false,
             ai_quiet_minutes: crate::ai::QUIET_MINUTES,
             ai_quiet_cpu_percent: crate::ai::QUIET_CPU_PERCENT,
         }
@@ -168,7 +171,14 @@ impl Rules {
                 u64::from(self.ai_quiet_minutes.clamp(1, crate::ai::QUIET_MINUTES_MAX)) * 60,
             ),
             idle_cpu: f64::from(self.ai_quiet_cpu_percent.clamp(1, 100)) / 100.0,
+            agents: self.ai_agents,
+            local: self.ai_local,
         }
+    }
+
+    /// Whether AI-aware mode watches anything at all.
+    pub fn ai_aware(&self) -> bool {
+        self.ai_agents || self.ai_local
     }
 
     /// Whether any rule reads the power source or battery.
@@ -374,7 +384,13 @@ mod tests {
         let r: Rules = serde_json::from_str(r#"{"apps":["Zoom"]}"#).unwrap();
         assert_eq!(r.apps, vec!["Zoom"]);
         assert!(r.watches_app("zoom") && !r.watches_power());
-        assert_eq!(r.ai_settings(), crate::ai::Settings::default());
+        assert!(!r.ai_aware());
+        let both = Rules {
+            ai_agents: true,
+            ai_local: true,
+            ..r.clone()
+        };
+        assert_eq!(both.ai_settings(), crate::ai::Settings::default());
         let full = Rules {
             schedule: Some(Schedule::workday()),
             stop_below_battery: Some(20),

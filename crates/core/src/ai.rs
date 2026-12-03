@@ -22,6 +22,22 @@ pub enum Kind {
     App,
 }
 
+impl Kind {
+    /// Whether it runs models on this Mac ("Local AI"), rather than being
+    /// an agent or an app that runs agents ("AI agents").
+    pub fn is_local(self) -> bool {
+        self == Server
+    }
+}
+
+/// The tools of one category, by name, for showing which are covered.
+pub fn labels(local: bool) -> impl Iterator<Item = &'static str> {
+    TOOLS
+        .iter()
+        .filter(move |t| t.kind.is_local() == local)
+        .map(|t| t.label)
+}
+
 /// A known AI tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tool {
@@ -178,6 +194,19 @@ pub struct Settings {
     /// While holding, the whole Mac's CPU use (share of all cores) above
     /// this also counts as work and restarts the countdown.
     pub idle_cpu: f64,
+    /// Which categories count: AI agents, and local models.
+    pub agents: bool,
+    pub local: bool,
+}
+
+impl Settings {
+    fn watches(&self, kind: Kind) -> bool {
+        if kind.is_local() {
+            self.local
+        } else {
+            self.agents
+        }
+    }
 }
 
 impl Default for Settings {
@@ -185,6 +214,8 @@ impl Default for Settings {
         Settings {
             grace: Duration::from_secs(u64::from(QUIET_MINUTES) * 60),
             idle_cpu: f64::from(QUIET_CPU_PERCENT) / 100.0,
+            agents: true,
+            local: true,
         }
     }
 }
@@ -273,6 +304,7 @@ impl Watch {
             // runner before an app: the most specific answer.
             let working = seen
                 .iter()
+                .filter(|s| self.settings.watches(s.tool.kind))
                 .filter(|s| {
                     let share = self.share(s, elapsed);
                     share
@@ -401,6 +433,35 @@ mod tests {
     const S: fn(u64) -> Duration = Duration::from_secs;
 
     #[test]
+    fn only_the_chosen_categories_count() {
+        let agents_only = Settings {
+            local: false,
+            ..Settings::default()
+        };
+        let mut w = Watch::new(agents_only);
+        w.sample(S(0), &[seen(1, "Ollama", 0)], None, None);
+        // Ollama computing hard, but Local AI is off.
+        assert_eq!(
+            w.sample(S(15), &[seen(1, "Ollama", 10_000)], None, None),
+            None
+        );
+        w.sample(S(30), &[seen(2, "Claude Code", 0)], None, None);
+        assert!(
+            w.sample(S(45), &[seen(2, "Claude Code", 500)], None, None)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn every_tool_is_in_one_category() {
+        let agents: Vec<_> = labels(false).collect();
+        let local: Vec<_> = labels(true).collect();
+        assert!(agents.contains(&"Claude Code") && agents.contains(&"Cursor"));
+        assert!(local.contains(&"Ollama") && local.contains(&"LM Studio"));
+        assert_eq!(agents.len() + local.len(), TOOLS.len());
+    }
+
+    #[test]
     fn busy_agent_holds_and_grace_runs_out() {
         let mut w = Watch::default();
         // First sample only sets the baseline.
@@ -491,6 +552,7 @@ mod tests {
         let mut w = Watch::new(Settings {
             grace: S(60),
             idle_cpu: 0.10,
+            ..Settings::default()
         });
         let quiet = [seen(7, "Claude Code", 0)];
         // The Mac at 50% with no AI at work: no hold.

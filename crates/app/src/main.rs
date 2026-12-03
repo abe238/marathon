@@ -116,17 +116,21 @@ define_class!(
             self.evaluate();
         }
 
-        #[unsafe(method(toggleAI:))]
-        fn toggle_ai(&self, _sender: &NSMenuItem) {
-            let mut rules = self.ivars().rules.borrow().clone();
-            rules.ai_aware = !rules.ai_aware;
-            // An open Triggers window shows the change, so its Save keeps it.
+        #[unsafe(method(toggleAIAgents:))]
+        fn toggle_ai_agents(&self, _sender: &NSMenuItem) {
+            self.change_ai(|r| r.ai_agents = !r.ai_agents);
+        }
+
+        #[unsafe(method(toggleLocalAI:))]
+        fn toggle_local_ai(&self, _sender: &NSMenuItem) {
+            self.change_ai(|r| r.ai_local = !r.ai_local);
+        }
+
+        /// "Choose Apps…" in the Triggers window.
+        #[unsafe(method(chooseApps:))]
+        fn choose_apps(&self, _sender: Option<&AnyObject>) {
             if let Some(p) = self.ivars().prefs.borrow().as_ref() {
-                p.set_ai_aware(rules.ai_aware);
-            }
-            if let Err(e) = self.set_rules(rules) {
-                *self.ivars().error.borrow_mut() = Some(format!("Couldn't save the setting: {e}"));
-                self.refresh();
+                p.choose_apps(self.mtm());
             }
         }
 
@@ -418,15 +422,25 @@ impl Controller {
         };
         menu.addItem(&self.item(&toggle_title, Some(sel!(toggle:))));
         menu.addItem(&self.presets("Keep Awake", sel!(keepFor:), None));
-        let ai = self.check(
-            "AI-Aware Mode",
-            sel!(toggleAI:),
-            self.ivars().rules.borrow().ai_aware,
-        );
-        ai.setToolTip(Some(ns_string!(
-            "Stay awake while AI agents (Claude Code, Codex, Cursor, \u{2026}) or local models (Ollama, MLX, LM Studio, \u{2026}) are working. The Mac may sleep after 15 minutes with AI idle and CPU under 10% (change both under Triggers)."
-        )));
-        menu.addItem(&ai);
+        let rules = self.ivars().rules.borrow().clone();
+        for (title, action, on, local) in [
+            (
+                "Awake While AI Agents Work",
+                sel!(toggleAIAgents:),
+                rules.ai_agents,
+                false,
+            ),
+            (
+                "Awake While Local AI Works",
+                sel!(toggleLocalAI:),
+                rules.ai_local,
+                true,
+            ),
+        ] {
+            let item = self.check(title, action, on);
+            item.setToolTip(Some(&NSString::from_str(&ai_tooltip(&rules, local))));
+            menu.addItem(&item);
+        }
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let screen = self.check(
@@ -520,10 +534,24 @@ impl Controller {
         }
     }
 
+    /// Flips an AI-aware category from the menu.
+    fn change_ai(&self, change: impl FnOnce(&mut Rules)) {
+        let mut rules = self.ivars().rules.borrow().clone();
+        change(&mut rules);
+        // An open Triggers window shows the change, so its Save keeps it.
+        if let Some(p) = self.ivars().prefs.borrow().as_ref() {
+            p.set_ai(&rules);
+        }
+        if let Err(e) = self.set_rules(rules) {
+            *self.ivars().error.borrow_mut() = Some(format!("Couldn't save the setting: {e}"));
+            self.refresh();
+        }
+    }
+
     /// Saves and applies new rules.
     fn set_rules(&self, rules: Rules) -> io::Result<()> {
         store::save(&store::rules_path(), &rules)?;
-        let ai_flipped = self.ivars().rules.borrow().ai_aware != rules.ai_aware;
+        let ai_flipped = self.ivars().rules.borrow().ai_aware() != rules.ai_aware();
         let settings = rules.ai_settings();
         *self.ivars().rules.borrow_mut() = rules;
         // Other edits keep AI-aware mode's history and grace period.
@@ -542,7 +570,7 @@ impl Controller {
         ivars.ai_tick.set(ivars.ai_tick.get().wrapping_add(1));
         *ivars.ai.borrow_mut() = ai::Watch::new(ivars.rules.borrow().ai_settings());
         ivars.ai_working.take();
-        if ivars.rules.borrow().ai_aware {
+        if ivars.rules.borrow().ai_aware() {
             self.sample_ai_after(Duration::ZERO);
         }
     }
@@ -734,6 +762,18 @@ fn shown_minutes(left: Duration) -> u64 {
 fn next_minute_change(left: Duration) -> Duration {
     let next = Duration::from_secs(shown_minutes(left).saturating_sub(1) * 60);
     left.saturating_sub(next)
+}
+
+/// What an AI-aware category covers and when it lets the Mac sleep.
+fn ai_tooltip(rules: &Rules, local: bool) -> String {
+    let tools: Vec<_> = ai::labels(local).collect();
+    format!(
+        "Covers {}, whether installed now or later. The Mac may sleep after {} minutes with AI \
+         idle and CPU under {}% (change both under Triggers).",
+        tools.join(", "),
+        rules.ai_quiet_minutes,
+        rules.ai_quiet_cpu_percent
+    )
 }
 
 /// Launches in a row, each crashing within `CLEAN_RUN`, after which

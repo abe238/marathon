@@ -1,16 +1,16 @@
 //! The Triggers window: a small hand-built AppKit form that edits `Rules`.
 
-use marathon_core::ai::{QUIET_CPU_PERCENT, QUIET_MINUTES, QUIET_MINUTES_MAX};
+use marathon_core::ai::{self, QUIET_CPU_PERCENT, QUIET_MINUTES, QUIET_MINUTES_MAX};
 use marathon_core::rules::{Day, Rules, Schedule};
 use marathon_core::{Until, format_time};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadOnly, sel};
 use objc2_app_kit::{
-    NSBackingStoreType, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSTextField,
-    NSView, NSWindow, NSWindowStyleMask,
+    NSBackingStoreType, NSButton, NSControlStateValueOff, NSControlStateValueOn, NSModalResponseOK,
+    NSOpenPanel, NSTextField, NSView, NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, ns_string};
+use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, NSURL, ns_string};
 
 const WIDTH: f64 = 520.0;
 const HEIGHT: f64 = 450.0;
@@ -19,7 +19,8 @@ const LEFT: f64 = 24.0;
 /// The open window and the controls read back on Save.
 pub struct Prefs {
     pub window: Retained<NSWindow>,
-    ai: Retained<NSButton>,
+    ai_agents: Retained<NSButton>,
+    ai_local: Retained<NSButton>,
     quiet_minutes: Retained<NSTextField>,
     quiet_cpu: Retained<NSTextField>,
     apps: Retained<NSTextField>,
@@ -75,14 +76,18 @@ impl Form {
                 self.mtm,
             )
         };
-        b.setState(if on {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
+        set_checked(&b, on);
         self.place(&b, Self::frame(x, row, w, 20.0));
         b
     }
+}
+
+fn set_checked(b: &NSButton, on: bool) {
+    b.setState(if on {
+        NSControlStateValueOn
+    } else {
+        NSControlStateValueOff
+    });
 }
 
 fn checked(b: &NSButton) -> bool {
@@ -132,13 +137,27 @@ impl Prefs {
         };
 
         form.label("Keep the Mac awake by itself when:", 0.0, 0.0, 440.0);
-        let ai = form.checkbox(
-            "AI is working: an agent (Claude Code, Codex, \u{2026}) or a local model (Ollama, MLX, \u{2026})",
-            rules.ai_aware,
+        let ai_agents = form.checkbox(
+            "AI agents work (Claude Code, Codex, Cursor, \u{2026})",
+            rules.ai_agents,
             18.0,
             1.0,
-            460.0,
+            250.0,
         );
+        let ai_local = form.checkbox(
+            "Local AI works (Ollama, MLX, \u{2026})",
+            rules.ai_local,
+            272.0,
+            1.0,
+            200.0,
+        );
+        for (b, local) in [(&ai_agents, false), (&ai_local, true)] {
+            let tools: Vec<_> = ai::labels(local).collect();
+            b.setToolTip(Some(&NSString::from_str(&format!(
+                "Covers {}, whether installed now or later.",
+                tools.join(", ")
+            ))));
+        }
         form.label("Let the Mac sleep after", 38.0, 2.0, 150.0);
         let quiet_minutes = form.field(
             &rules.ai_quiet_minutes.to_string(),
@@ -159,10 +178,10 @@ impl Prefs {
         form.label("Any of these apps is running:", 20.0, 3.0, 200.0);
         let apps = form.field(
             &rules.apps.join(", "),
-            "Xcode, Zoom, com.apple.Keynote",
+            "Xcode, Zoom, Keynote",
             210.0,
             3.0,
-            240.0,
+            166.0,
         );
         let ac = form.checkbox(
             "The power adapter is connected",
@@ -220,9 +239,15 @@ impl Prefs {
 
         let problem = form.label("", 0.0, 10.5, 452.0);
         // SAFETY: the target is the app controller, which outlives the window,
-        // and both selectors are implemented by it.
-        let (save, cancel) = unsafe {
+        // and all three selectors are implemented by it.
+        let (choose, save, cancel) = unsafe {
             (
+                NSButton::buttonWithTitle_target_action(
+                    ns_string!("Choose\u{2026}"),
+                    Some(target),
+                    Some(sel!(chooseApps:)),
+                    mtm,
+                ),
                 NSButton::buttonWithTitle_target_action(
                     ns_string!("Save"),
                     Some(target),
@@ -237,6 +262,8 @@ impl Prefs {
                 ),
             )
         };
+        choose.setToolTip(Some(ns_string!("Pick apps from your Applications folder")));
+        form.place(&choose, Form::frame(382.0, 3.0, 90.0, 30.0));
         save.setKeyEquivalent(ns_string!("\r"));
         cancel.setKeyEquivalent(ns_string!("\u{1b}"));
         let button = |x: f64| NSRect::new(NSPoint::new(x, 14.0), NSSize::new(90.0, 30.0));
@@ -246,7 +273,8 @@ impl Prefs {
         window.center();
         Prefs {
             window,
-            ai,
+            ai_agents,
+            ai_local,
             quiet_minutes,
             quiet_cpu,
             apps,
@@ -262,22 +290,55 @@ impl Prefs {
         }
     }
 
-    pub fn set_ai_aware(&self, on: bool) {
-        self.ai.setState(if on {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
+    /// Shows the AI-aware categories of `rules`, after a menu change.
+    pub fn set_ai(&self, rules: &Rules) {
+        set_checked(&self.ai_agents, rules.ai_agents);
+        set_checked(&self.ai_local, rules.ai_local);
     }
 
-    /// The rules the form describes, or what to fix first.
-    pub fn read(&self) -> Result<Rules, String> {
-        let apps = text(&self.apps)
+    fn apps(&self) -> Vec<String> {
+        text(&self.apps)
             .split(',')
             .map(str::trim)
             .filter(|a| !a.is_empty())
             .map(str::to_owned)
-            .collect();
+            .collect()
+    }
+
+    /// Lets the user pick apps from the Applications folder and adds them,
+    /// by name, to the apps field.
+    pub fn choose_apps(&self, mtm: MainThreadMarker) {
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setCanChooseFiles(true);
+        panel.setCanChooseDirectories(false);
+        panel.setAllowsMultipleSelection(true);
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(ns_string!("/Applications"))));
+        panel.setMessage(Some(ns_string!(
+            "Choose apps that keep your Mac awake while they run."
+        )));
+        panel.setPrompt(Some(ns_string!("Add")));
+        if panel.runModal() != NSModalResponseOK {
+            return;
+        }
+        let mut apps = self.apps();
+        for url in panel.URLs().iter() {
+            let Some(name) = url
+                .lastPathComponent()
+                .and_then(|n| n.to_string().strip_suffix(".app").map(str::to_owned))
+            else {
+                continue;
+            };
+            if !apps.iter().any(|a| a.eq_ignore_ascii_case(&name)) {
+                apps.push(name);
+            }
+        }
+        self.apps
+            .setStringValue(&NSString::from_str(&apps.join(", ")));
+    }
+
+    /// The rules the form describes, or what to fix first.
+    pub fn read(&self) -> Result<Rules, String> {
+        let apps = self.apps();
         let schedule = if checked(&self.scheduled) {
             let time = |f: &NSTextField, what: &str| match Until::parse(&text(f)) {
                 Ok(Until::At(t)) => Ok(t),
@@ -327,7 +388,8 @@ impl Prefs {
             external_display: checked(&self.display),
             schedule,
             stop_below_battery,
-            ai_aware: checked(&self.ai),
+            ai_agents: checked(&self.ai_agents),
+            ai_local: checked(&self.ai_local),
             ai_quiet_minutes,
             ai_quiet_cpu_percent,
         })
