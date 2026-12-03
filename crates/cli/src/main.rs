@@ -305,15 +305,14 @@ fn serve(first: Option<&str>) -> ! {
     };
     let (tx, rx) = mpsc::channel::<()>();
     // The state is saved while a session runs, so if the Mac crashes or
-    // restarts the menu bar app brings it back. It is removed when the
-    // helper is done; the app only takes the lock after that.
-    let state = store::state_path();
-    let engine = Engine::with_state_file(
+    // restarts the menu bar app brings it back. The engine removes it once
+    // the session ends.
+    let (engine, _) = Engine::with_state_file(
         Holder::Cli,
         Box::new(move |_| {
             let _ = tx.send(());
         }),
-        Some(state.clone()),
+        store::state_path(),
     );
     let server = match Server::start(engine.clone(), Duration::ZERO) {
         Ok(server) => server,
@@ -326,7 +325,6 @@ fn serve(first: Option<&str>) -> ! {
     loop {
         server.quiesce(|| {
             if !engine.status().active {
-                let _ = store::remove(&state);
                 std::process::exit(0)
             }
         });
@@ -374,12 +372,8 @@ fn ai_settings() -> ai::Settings {
 
 /// One look at the AI tools, the GPU and the Mac's CPU.
 fn ai_sample(watch: &mut ai::Watch) -> Option<String> {
-    watch.sample(
-        activity::now(),
-        &activity::ai_processes(),
-        activity::gpu_utilization(),
-        activity::cpu_ticks(),
-    )
+    let (seen, gpu, cpu) = activity::look();
+    watch.sample(activity::now(), &seen, gpu, cpu)
 }
 
 /// `marathon ai`: holds an assertion while AI is working, until killed.

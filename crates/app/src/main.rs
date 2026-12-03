@@ -212,8 +212,7 @@ define_class!(
         /// come back to. Next launch follows the settings.
         #[unsafe(method(quit:))]
         fn quit(&self, _sender: &NSMenuItem) {
-            self.engine().stop();
-            let _ = store::remove(&store::state_path());
+            self.engine().discard();
             NSApplication::sharedApplication(self.mtm()).terminate(None);
         }
 
@@ -525,14 +524,13 @@ impl Controller {
     fn set_rules(&self, rules: Rules) -> io::Result<()> {
         store::save(&store::rules_path(), &rules)?;
         let ai_flipped = self.ivars().rules.borrow().ai_aware != rules.ai_aware;
-        self.ivars()
-            .ai
-            .borrow_mut()
-            .set_settings(rules.ai_settings());
+        let settings = rules.ai_settings();
         *self.ivars().rules.borrow_mut() = rules;
         // Other edits keep AI-aware mode's history and grace period.
         if ai_flipped {
             self.restart_ai();
+        } else {
+            self.ivars().ai.borrow_mut().set_settings(settings);
         }
         self.evaluate();
         Ok(())
@@ -557,9 +555,7 @@ impl Controller {
             DispatchQoS::Utility,
         ));
         let _ = queue.after(walltime_in(delay), move || {
-            let seen = activity::ai_processes();
-            let gpu = activity::gpu_utilization();
-            let cpu = activity::cpu_ticks();
+            let (seen, gpu, cpu) = activity::look();
             on_main(None, move |c| c.ai_sampled(tick, &seen, gpu, cpu));
         });
     }
@@ -752,13 +748,11 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let engine = Engine::with_state_file(
+    let (engine, saved) = Engine::with_state_file(
         Holder::App,
         Box::new(|_| on_main(None, Controller::refresh)),
-        Some(store::state_path()),
+        store::state_path(),
     );
-    // Read the saved state first: once we serve, any change overwrites it.
-    let saved: Option<Snapshot> = store::load(&store::state_path());
     match Server::take_over(&engine) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return,

@@ -196,11 +196,12 @@ impl Keeper {
     /// Comes back to a snapshot. A session whose deadline passed while
     /// Marathon was down ends, as it would have had Marathon kept running.
     pub fn restore(&mut self, snap: Snapshot, now: Timestamp) -> bool {
-        let session = snap.session.filter(|s| !s.is_expired(now));
-        let changed = self.session != session
-            || self.paused != snap.paused
-            || self.battery_low != snap.battery_low;
-        self.session = session;
+        let snap = Snapshot {
+            session: snap.session.filter(|s| !s.is_expired(now)),
+            ..snap
+        };
+        let changed = self.snapshot() != snap;
+        self.session = snap.session;
         self.paused = snap.paused;
         self.battery_low = snap.battery_low;
         changed

@@ -24,19 +24,9 @@ pub struct Rules {
     /// Stay awake while AI agents or local models are working.
     pub ai_aware: bool,
     /// Minutes AI tools and the Mac must stay quiet before it may sleep.
-    #[serde(default = "default_ai_quiet_minutes")]
     pub ai_quiet_minutes: u32,
     /// The Mac's CPU use, in percent of all cores, that counts as quiet.
-    #[serde(default = "default_ai_quiet_cpu_percent")]
     pub ai_quiet_cpu_percent: u8,
-}
-
-fn default_ai_quiet_minutes() -> u32 {
-    15
-}
-
-fn default_ai_quiet_cpu_percent() -> u8 {
-    10
 }
 
 /// Days and hours, e.g. weekdays 09:00 to 18:00. An end at or before the
@@ -152,8 +142,8 @@ impl Default for Rules {
             schedule: None,
             stop_below_battery: None,
             ai_aware: false,
-            ai_quiet_minutes: default_ai_quiet_minutes(),
-            ai_quiet_cpu_percent: default_ai_quiet_cpu_percent(),
+            ai_quiet_minutes: crate::ai::QUIET_MINUTES,
+            ai_quiet_cpu_percent: crate::ai::QUIET_CPU_PERCENT,
         }
     }
 }
@@ -174,7 +164,9 @@ impl Rules {
     /// AI-aware mode's settings.
     pub fn ai_settings(&self) -> crate::ai::Settings {
         crate::ai::Settings {
-            grace: std::time::Duration::from_secs(u64::from(self.ai_quiet_minutes.max(1)) * 60),
+            grace: std::time::Duration::from_secs(
+                u64::from(self.ai_quiet_minutes.clamp(1, crate::ai::QUIET_MINUTES_MAX)) * 60,
+            ),
             idle_cpu: f64::from(self.ai_quiet_cpu_percent.clamp(1, 100)) / 100.0,
         }
     }

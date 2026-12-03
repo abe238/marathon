@@ -30,20 +30,31 @@ struct Inner {
 struct State {
     keeper: Keeper,
     held: Option<Assertion>,
+    /// What this engine last wrote to the state file, so unchanged
+    /// snapshots aren't rewritten. Unknown until the first write, since
+    /// another process may have changed the file.
+    saved: Option<Snapshot>,
 }
 
 impl Engine {
     pub fn new(holder: Holder, listener: Listener) -> Self {
-        Self::with_state_file(holder, listener, None)
+        Self::build(holder, listener, None)
     }
 
-    /// An engine that saves a snapshot to `state_file` after every change,
-    /// so it can come back after a crash with `restore`.
+    /// An engine that keeps a snapshot in `state_file`, so it can come back
+    /// after a crash. Returns it with the snapshot the file held, read
+    /// before anything can overwrite it, for `restore`. The file is removed
+    /// whenever there is nothing to come back to.
     pub fn with_state_file(
         holder: Holder,
         listener: Listener,
-        state_file: Option<PathBuf>,
-    ) -> Self {
+        state_file: PathBuf,
+    ) -> (Self, Option<Snapshot>) {
+        let saved: Option<Snapshot> = crate::store::load(&state_file);
+        (Self::build(holder, listener, Some(state_file)), saved)
+    }
+
+    fn build(holder: Holder, listener: Listener, state_file: Option<PathBuf>) -> Self {
         Engine {
             inner: Arc::new(Inner {
                 state: Mutex::default(),
@@ -52,6 +63,16 @@ impl Engine {
                 state_file,
             }),
         }
+    }
+
+    /// Stops everything and forgets it, so the next launch starts fresh.
+    pub fn discard(&self) -> Status {
+        self.update(|k, _| {
+            let changed = k.snapshot() != Snapshot::default() || k.wanted().is_some();
+            *k = Keeper::default();
+            changed
+        })
+        .unwrap_or_else(|_| self.status())
     }
 
     /// Comes back to a saved snapshot: the same session with the same end
@@ -149,10 +170,19 @@ impl Engine {
             self.arm_deadline(until, now);
         }
         // Saved under the lock, so the file always ends with the latest.
+        let snap = st.keeper.snapshot();
         if let Some(path) = &self.inner.state_file
-            && let Err(e) = crate::store::save(path, &st.keeper.snapshot())
+            && st.saved.as_ref() != Some(&snap)
         {
-            eprintln!("Marathon: can't save the state for crash recovery: {e}");
+            let saved = if snap == Snapshot::default() {
+                crate::store::remove(path)
+            } else {
+                crate::store::save(path, &snap)
+            };
+            match saved {
+                Ok(()) => st.saved = Some(snap),
+                Err(e) => eprintln!("Marathon: can't save the state for crash recovery: {e}"),
+            }
         }
         let status = self.inner.status(&st);
         drop(st);
@@ -247,6 +277,33 @@ mod tests {
             until,
             source: "test".into(),
         }
+    }
+
+    #[test]
+    fn state_file_follows_the_session_and_comes_back() {
+        let dir = std::env::temp_dir().join(format!("marathon-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("state.json");
+        let make = || Engine::with_state_file(Holder::Cli, Box::new(|_| {}), path.clone());
+
+        let (e, saved) = make();
+        assert_eq!(saved, None);
+        e.handle(on(Mode::System, None));
+        assert!(path.exists(), "a session is saved");
+        e.handle(Request::Off);
+        assert!(!path.exists(), "nothing to come back to, no file");
+
+        e.handle(on(Mode::System, None));
+        let held = e.status().session;
+        drop(e); // a crash: the file stays
+        let (e, saved) = make();
+        let snap = saved.expect("the session was saved");
+        assert_eq!(snap.session, held);
+        e.restore(snap).unwrap();
+        assert_eq!(e.status().session, held);
+        e.discard();
+        assert!(!path.exists(), "a quit forgets it");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

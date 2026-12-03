@@ -163,6 +163,12 @@ const SERVER_ALIVE: f64 = 0.005;
 /// a millisecond of CPU.
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(15);
 
+/// The quiet period's defaults and limits: minutes with AI idle and the
+/// Mac's CPU under a percent of all cores.
+pub const QUIET_MINUTES: u32 = 15;
+pub const QUIET_MINUTES_MAX: u32 = 1440;
+pub const QUIET_CPU_PERCENT: u8 = 10;
+
 /// How AI-aware mode decides the work is over.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Settings {
@@ -177,8 +183,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            grace: Duration::from_secs(15 * 60),
-            idle_cpu: 0.10,
+            grace: Duration::from_secs(u64::from(QUIET_MINUTES) * 60),
+            idle_cpu: f64::from(QUIET_CPU_PERCENT) / 100.0,
         }
     }
 }
@@ -255,9 +261,7 @@ impl Watch {
         let system_busy = cpu
             .and_then(|c| self.system_share(c))
             .is_some_and(|share| share > self.settings.idle_cpu);
-        if let (true, Some((_, label))) = (system_busy, self.busy)
-            && self.reason(now).is_some()
-        {
+        if let (true, Some((_, label))) = (system_busy, self.holding(now)) {
             self.busy = Some((now, label));
         }
         if cpu.is_some() {
@@ -295,17 +299,22 @@ impl Watch {
         self.last_at.is_none()
     }
 
+    /// When and which tool last worked, if within the grace period.
+    fn holding(&self, now: Duration) -> Option<(Duration, &'static str)> {
+        self.busy
+            .filter(|(at, _)| now.saturating_sub(*at) < self.settings.grace)
+    }
+
     /// Which tool worked within the grace period before `now`, if any.
     pub fn reason(&self, now: Duration) -> Option<String> {
-        let (at, label) = self.busy?;
-        (now.saturating_sub(at) < self.settings.grace).then(|| format!("{label} is working"))
+        self.holding(now)
+            .map(|(_, label)| format!("{label} is working"))
     }
 
     /// How long until the Mac may sleep if things stay quiet; `None` when
     /// AI-aware mode is not holding.
     pub fn countdown(&self, now: Duration) -> Option<Duration> {
-        self.reason(now)?;
-        let (at, _) = self.busy?;
+        let (at, _) = self.holding(now)?;
         Some((at + self.settings.grace).saturating_sub(now))
     }
 }

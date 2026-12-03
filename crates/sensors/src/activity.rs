@@ -151,6 +151,12 @@ fn args(pid: u32) -> Vec<String> {
         .collect()
 }
 
+/// Everything one AI-aware sample needs: the AI tools running, the GPU
+/// use in percent and the Mac's CPU ticks.
+pub fn look() -> (Vec<ai::Seen>, Option<u8>, Option<ai::CpuTicks>) {
+    (ai_processes(), gpu_utilization(), cpu_ticks())
+}
+
 /// The whole Mac's CPU ticks so far (all cores), from the kernel's load
 /// counters: user, system, idle and nice.
 pub fn cpu_ticks() -> Option<ai::CpuTicks> {

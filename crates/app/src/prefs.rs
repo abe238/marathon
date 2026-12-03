@@ -1,5 +1,6 @@
 //! The Triggers window: a small hand-built AppKit form that edits `Rules`.
 
+use marathon_core::ai::{QUIET_CPU_PERCENT, QUIET_MINUTES, QUIET_MINUTES_MAX};
 use marathon_core::rules::{Day, Rules, Schedule};
 use marathon_core::{Until, format_time};
 use objc2::rc::Retained;
@@ -92,6 +93,21 @@ fn text(f: &NSTextField) -> String {
     f.stringValue().to_string().trim().to_string()
 }
 
+/// A number from `range` in `f`, which may end in "%", or `err`.
+fn number<T: std::str::FromStr + PartialOrd>(
+    f: &NSTextField,
+    range: std::ops::RangeInclusive<T>,
+    err: &str,
+) -> Result<T, String> {
+    text(f)
+        .trim_end_matches('%')
+        .trim()
+        .parse()
+        .ok()
+        .filter(|n| range.contains(n))
+        .ok_or_else(|| err.to_string())
+}
+
 impl Prefs {
     /// Builds the window for `rules`; Save and Cancel send `saveTriggers:`
     /// and `cancelTriggers:` to `target`.
@@ -124,11 +140,17 @@ impl Prefs {
             460.0,
         );
         form.label("Let the Mac sleep after", 38.0, 2.0, 150.0);
-        let quiet_minutes = form.field(&rules.ai_quiet_minutes.to_string(), "15", 186.0, 2.0, 40.0);
+        let quiet_minutes = form.field(
+            &rules.ai_quiet_minutes.to_string(),
+            &QUIET_MINUTES.to_string(),
+            186.0,
+            2.0,
+            40.0,
+        );
         form.label("min with AI idle and CPU under", 230.0, 2.0, 200.0);
         let quiet_cpu = form.field(
             &rules.ai_quiet_cpu_percent.to_string(),
-            "10",
+            &QUIET_CPU_PERCENT.to_string(),
             428.0,
             2.0,
             36.0,
@@ -280,19 +302,22 @@ impl Prefs {
         } else {
             None
         };
-        let ai_quiet_minutes = match text(&self.quiet_minutes).parse::<u32>() {
-            Ok(m @ 1..=1440) => m,
-            _ => return Err("AI-aware quiet time should be 1 to 1440 minutes.".into()),
-        };
-        let ai_quiet_cpu_percent = match text(&self.quiet_cpu).trim_end_matches('%').parse::<u8>() {
-            Ok(p @ 1..=100) => p,
-            _ => return Err("AI-aware CPU level should be a number from 1 to 100.".into()),
-        };
+        let ai_quiet_minutes = number(
+            &self.quiet_minutes,
+            1..=QUIET_MINUTES_MAX,
+            &format!("AI-aware quiet time should be 1 to {QUIET_MINUTES_MAX} minutes."),
+        )?;
+        let ai_quiet_cpu_percent = number(
+            &self.quiet_cpu,
+            1..=100,
+            "AI-aware CPU level should be a number from 1 to 100.",
+        )?;
         let stop_below_battery = if checked(&self.battery) {
-            match text(&self.battery_pct).trim_end_matches('%').parse::<u8>() {
-                Ok(p @ 1..=99) => Some(p),
-                _ => return Err("The battery level should be a number from 1 to 99.".into()),
-            }
+            Some(number(
+                &self.battery_pct,
+                1..=99,
+                "The battery level should be a number from 1 to 99.",
+            )?)
         } else {
             None
         };

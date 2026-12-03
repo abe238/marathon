@@ -93,10 +93,7 @@ impl Server {
         acquire(&lock, wait)?;
         // We hold the lock, so any socket file left behind is stale.
         let path = socket_path();
-        match fs::remove_file(&path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+        crate::store::remove(&path)?;
         let listener = UnixListener::bind(&path)?;
         let busy = Arc::new(RwLock::new(()));
         let b = busy.clone();
