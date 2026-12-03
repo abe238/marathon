@@ -30,7 +30,7 @@ a build. Your Mac stays up until it's done.
 No telemetry, no "AI insights dashboard cloud subscription". No, we are not raising.
 
 **3. It can't get stuck awake.**
-A crash releases the hold. More reliable than Gary's gbrain.
+A crash releases the hold, then Marathon is back in seconds with the same session and end time. More reliable than Gary's gbrain.
 
 ## The menu bar
 
@@ -102,7 +102,9 @@ just install
   model runner while it computes or the GPU is busy. To teach it a new tool, add a line to
   `TOOLS` in `crates/core/src/ai.rs`.
 - Quit Marathon and macOS drops the request right away, so a closed app never holds your Mac
-  hostage. Crash recovery (coming next) saves the session so it picks up where it left off.
+  hostage. If it crashes, or the Mac restarts, it comes back exactly as it was: same session,
+  same end time, same paused triggers. With Open at Login on, launchd restarts it within
+  seconds. If Marathon itself keeps crashing, it starts fresh from your settings instead.
 - The menu bar app and the command talk over a private local connection only your user
   account can open. With no app running, the command starts a tiny helper that leaves on its
   own when you're done.

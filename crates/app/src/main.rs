@@ -757,6 +757,8 @@ fn main() {
         Box::new(|_| on_main(None, Controller::refresh)),
         Some(store::state_path()),
     );
+    // Read the saved state first: once we serve, any change overwrites it.
+    let saved: Option<Snapshot> = store::load(&store::state_path());
     match Server::take_over(&engine) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return,
@@ -771,7 +773,6 @@ fn main() {
         eprintln!("Marathon: crashed {launches} times in a row; not starting again");
         return;
     }
-    let saved: Option<Snapshot> = store::load(&store::state_path());
     let controller = Controller::new(mtm, engine.clone());
     CONTROLLER.with(|c| {
         let _ = c.set(controller.clone());
