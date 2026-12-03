@@ -26,10 +26,11 @@ exactly that. Zero config, zero prompts.
 0% CPU while it works. Leaner than your burn rate. No account, no telemetry, no "AI insights
 dashboard". Nothing leaves your Mac. We are not raising.
 
-**3. It's honest, and it never gets stuck.**
-Ask for 2 hours, get 2 hours, even if you close the lid halfway. If Marathon ever crashes,
-your Mac just sleeps like normal. It knows when to log off, which is more than we can say
-for most of SoMa.
+**3. It's honest, and it never loses your place.**
+Ask for 2 hours, get 2 hours, even if you close the lid halfway. Coming next: if your Mac or
+Marathon crashes, it comes right back where it was, same timer, same settings. If Marathon
+was the one that crashed, it restarts with your saved settings. Cleaner recovery than your
+last pivot.
 
 ## The menu bar
 
@@ -85,8 +86,8 @@ That puts Marathon in your Applications folder and the `marathon` command in
   It doesn't re-ask every few seconds, so it never has a gap and never wakes up to check in.
   You can see it with `pmset -g assertions`.
 - Timers are set to a real clock time, so time spent asleep with the lid closed still counts.
-- macOS cancels the request automatically if Marathon quits or crashes. That's why it can't
-  get stuck.
+- Quit Marathon and macOS drops the request right away, so a closed app never holds your Mac
+  hostage. Crash recovery (coming next) saves the session so it picks up where it left off.
 - The menu bar app and the command talk over a private local connection only your user
   account can open. With no app running, the command starts a tiny helper that leaves on its
   own when you're done.
