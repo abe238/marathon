@@ -1,6 +1,6 @@
 # Marathon
 
-**Your agents run marathons. Your Mac should too.**
+**Built for the long run, the long-horizon agent run.**
 
 Marathon keeps your Mac awake while your AI agents and local models work, and lets it sleep
 the moment they are done. A tiny, private menu bar app and `marathon` command, written in Rust.
