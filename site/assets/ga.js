@@ -4,7 +4,7 @@
    (Global Privacy Control or Do Not Track) or is driven by automation. Until a real measurement ID replaces
    G-PENDING, it loads nothing. */
 (function () {
-  var ID = "G-PENDING";
+  var ID = "G-00NVZ2VJSV";
   var LIVE_HOST = "marathon.abediaz.ai";
   if (ID === "G-PENDING") return;
   if (location.hostname !== LIVE_HOST) return;
