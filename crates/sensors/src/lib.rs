@@ -1,10 +1,12 @@
-//! What Marathon's triggers watch: the power source, the battery charge and
-//! external displays. Changes arrive as callbacks on the main run loop, so
-//! nothing polls.
+//! What Marathon's triggers watch: the power source, the battery charge,
+//! external displays, and (in `activity`) AI tools at work. Power and
+//! display changes arrive as callbacks on the main run loop.
 
 #![cfg(target_os = "macos")]
 
 use std::ffi::c_void;
+
+pub mod activity;
 
 type CFTypeRef = *const c_void;
 type CFIndex = isize;

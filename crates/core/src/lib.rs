@@ -3,6 +3,7 @@
 //!
 //! Nothing here touches macOS, so it all tests on any platform.
 
+pub mod ai;
 mod duration;
 mod keeper;
 pub mod protocol;

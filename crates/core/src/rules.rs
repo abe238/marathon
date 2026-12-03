@@ -21,6 +21,8 @@ pub struct Rules {
     pub schedule: Option<Schedule>,
     /// On battery, stop everything once the charge falls below this percent.
     pub stop_below_battery: Option<u8>,
+    /// Stay awake while AI agents or local models are working.
+    pub ai_aware: bool,
 }
 
 /// Days and hours, e.g. weekdays 09:00 to 18:00. An end at or before the
@@ -73,6 +75,8 @@ pub struct World {
     /// Battery charge in percent, or `None` without a battery.
     pub battery: Option<u8>,
     pub external_display: bool,
+    /// Why AI-aware mode wants the Mac awake ("Claude Code is working").
+    pub ai_working: Option<String>,
     /// Local wall-clock time.
     pub now: DateTime,
 }
@@ -101,6 +105,9 @@ impl Rules {
             .filter(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
             .map(|app| format!("{} is running", app.trim()))
             .collect();
+        if let (true, Some(ai)) = (self.ai_aware, &w.ai_working) {
+            reasons.push(ai.clone());
+        }
         if self.on_ac_power && w.on_ac_power {
             reasons.push("on the power adapter".into());
         }
@@ -121,6 +128,10 @@ impl Rules {
 }
 
 impl Rules {
+    /// The battery level the Triggers window suggests: low enough that
+    /// Marathon only steps in to save the last of the charge.
+    pub const SUGGESTED_BATTERY_STOP: u8 = 5;
+
     /// Whether a running app, by name or bundle id, is one a rule watches.
     pub fn watches_app(&self, running: &str) -> bool {
         self.apps.iter().any(|want| matches_app(want, running))
@@ -231,6 +242,12 @@ mod tests {
         assert_eq!(rules.evaluate(&w), hold(&["xcode is running"]));
         w.running_apps = vec!["com.apple.keynote".into()];
         assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
+    }
+
+    #[test]
+    fn suggested_battery_stop_is_low() {
+        assert_eq!(Rules::SUGGESTED_BATTERY_STOP, 5);
+        assert_eq!(Rules::default().stop_below_battery, None);
     }
 
     #[test]

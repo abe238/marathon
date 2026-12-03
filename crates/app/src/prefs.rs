@@ -12,12 +12,13 @@ use objc2_app_kit::{
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, ns_string};
 
 const WIDTH: f64 = 500.0;
-const HEIGHT: f64 = 390.0;
+const HEIGHT: f64 = 420.0;
 const LEFT: f64 = 24.0;
 
 /// The open window and the controls read back on Save.
 pub struct Prefs {
     pub window: Retained<NSWindow>,
+    ai: Retained<NSButton>,
     apps: Retained<NSTextField>,
     ac: Retained<NSButton>,
     display: Retained<NSButton>,
@@ -113,26 +114,33 @@ impl Prefs {
         };
 
         form.label("Keep the Mac awake by itself when:", 0.0, 0.0, 440.0);
-        form.label("Any of these apps is running:", 20.0, 1.0, 200.0);
+        let ai = form.checkbox(
+            "AI is working: an agent (Claude Code, Codex, \u{2026}) or a local model (Ollama, MLX, \u{2026})",
+            rules.ai_aware,
+            18.0,
+            1.0,
+            460.0,
+        );
+        form.label("Any of these apps is running:", 20.0, 2.0, 200.0);
         let apps = form.field(
             &rules.apps.join(", "),
             "Xcode, Zoom, com.apple.Keynote",
             210.0,
-            1.0,
+            2.0,
             240.0,
         );
         let ac = form.checkbox(
             "The power adapter is connected",
             rules.on_ac_power,
             18.0,
-            2.0,
+            3.0,
             400.0,
         );
         let display = form.checkbox(
             "An external display is connected",
             rules.external_display,
             18.0,
-            3.0,
+            4.0,
             400.0,
         );
         let schedule = rules.schedule.clone().unwrap_or_else(Schedule::workday);
@@ -140,18 +148,18 @@ impl Prefs {
             "On a schedule, from",
             rules.schedule.is_some(),
             18.0,
-            4.0,
+            5.0,
             160.0,
         );
-        let start = form.field(&format_time(schedule.start), "09:00", 180.0, 4.0, 64.0);
-        form.label("to", 252.0, 4.0, 24.0);
-        let end = form.field(&format_time(schedule.end), "18:00", 278.0, 4.0, 64.0);
+        let start = form.field(&format_time(schedule.start), "09:00", 180.0, 5.0, 64.0);
+        form.label("to", 252.0, 5.0, 24.0);
+        let end = form.field(&format_time(schedule.end), "18:00", 278.0, 5.0, 64.0);
         let days = Day::ALL
             .iter()
             .enumerate()
             .map(|(i, d)| {
                 let x = 38.0 + i as f64 * 62.0;
-                form.checkbox(d.short(), schedule.days.contains(d), x, 5.0, 60.0)
+                form.checkbox(d.short(), schedule.days.contains(d), x, 6.0, 60.0)
             })
             .collect();
 
@@ -159,20 +167,23 @@ impl Prefs {
             "On battery, turn everything off below",
             rules.stop_below_battery.is_some(),
             0.0,
-            6.5,
+            7.5,
             270.0,
         );
-        let pct = rules.stop_below_battery.unwrap_or(20).to_string();
-        let battery_pct = form.field(&pct, "20", 272.0, 6.5, 44.0);
-        form.label("%", 320.0, 6.5, 20.0);
+        let pct = rules
+            .stop_below_battery
+            .unwrap_or(Rules::SUGGESTED_BATTERY_STOP)
+            .to_string();
+        let battery_pct = form.field(&pct, &pct, 272.0, 7.5, 44.0);
+        form.label("%", 320.0, 7.5, 20.0);
         form.label(
             "Menu setting \u{201c}Let Screen Turn Off\u{201d} applies to triggers too.",
             0.0,
-            7.5,
+            8.5,
             452.0,
         );
 
-        let problem = form.label("", 0.0, 8.5, 452.0);
+        let problem = form.label("", 0.0, 9.5, 452.0);
         // SAFETY: the target is the app controller, which outlives the window,
         // and both selectors are implemented by it.
         let (save, cancel) = unsafe {
@@ -200,6 +211,7 @@ impl Prefs {
         window.center();
         Prefs {
             window,
+            ai,
             apps,
             ac,
             display,
@@ -259,6 +271,7 @@ impl Prefs {
             external_display: checked(&self.display),
             schedule,
             stop_below_battery,
+            ai_aware: checked(&self.ai),
         })
     }
 }

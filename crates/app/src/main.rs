@@ -9,14 +9,16 @@ mod triggers;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use dispatch2::{DispatchQueue, DispatchTime};
+use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
+use marathon_core::ai;
 use marathon_core::protocol::{Holder, Request, Status};
 use marathon_core::rules::Rules;
 use marathon_core::{TimeZone, Timestamp, Until};
 use marathon_engine::ipc::Server;
 use marathon_engine::{Engine, store, walltime_at, walltime_in};
+use marathon_sensors::activity;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -58,6 +60,12 @@ struct Ivars {
     /// Whether an evaluation is queued, so bursts of events run one.
     evaluation_queued: Cell<bool>,
     prefs: RefCell<Option<Prefs>>,
+    /// AI-aware mode: the activity tracker, why it holds, and a generation
+    /// counter so samples from before a restart do nothing.
+    ai: RefCell<ai::Watch>,
+    ai_working: RefCell<Option<String>>,
+    ai_tick: Cell<u64>,
+    started: Instant,
 }
 
 define_class!(
@@ -109,6 +117,16 @@ define_class!(
             self.evaluate();
         }
 
+        #[unsafe(method(toggleAI:))]
+        fn toggle_ai(&self, _sender: &NSMenuItem) {
+            let mut rules = self.ivars().rules.borrow().clone();
+            rules.ai_aware = !rules.ai_aware;
+            if let Err(e) = self.set_rules(rules) {
+                *self.ivars().error.borrow_mut() = Some(format!("Couldn't save the setting: {e}"));
+                self.refresh();
+            }
+        }
+
         #[unsafe(method(toggleAtLaunch:))]
         fn toggle_at_launch(&self, _sender: &NSMenuItem) {
             settings::flip_activate_at_launch();
@@ -153,16 +171,14 @@ define_class!(
                 }
                 None => return,
             };
-            if let Err(e) = store::save(&store::rules_path(), &rules) {
+            if let Err(e) = self.set_rules(rules) {
                 let problem = format!("Couldn't save the triggers: {e}");
                 if let Some(p) = self.ivars().prefs.borrow().as_ref() {
                     p.problem.setStringValue(&NSString::from_str(&problem));
                 }
                 return;
             }
-            *self.ivars().rules.borrow_mut() = rules;
             self.close_triggers_soon();
-            self.evaluate();
         }
 
         #[unsafe(method(cancelTriggers:))]
@@ -261,6 +277,10 @@ impl Controller {
             schedule_edge: Cell::new(None),
             evaluation_queued: Cell::new(false),
             prefs: RefCell::new(None),
+            ai: RefCell::default(),
+            ai_working: RefCell::new(None),
+            ai_tick: Cell::new(0),
+            started: Instant::now(),
         });
         // SAFETY: NSObject's init has this signature.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -385,6 +405,15 @@ impl Controller {
         };
         menu.addItem(&self.item(&toggle_title, Some(sel!(toggle:))));
         menu.addItem(&self.presets("Keep Awake", sel!(keepFor:), None));
+        let ai = self.check(
+            "AI-Aware Mode",
+            sel!(toggleAI:),
+            self.ivars().rules.borrow().ai_aware,
+        );
+        ai.setToolTip(Some(ns_string!(
+            "Stay awake while AI agents (Claude Code, Codex, Cursor, \u{2026}) or local models (Ollama, MLX, LM Studio, \u{2026}) are working, and sleep 5 minutes after they stop."
+        )));
+        menu.addItem(&ai);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let screen = self.check(
@@ -423,7 +452,7 @@ impl Controller {
     /// arms a timer for the schedule's next start or end.
     fn evaluate(&self) {
         let rules = self.ivars().rules.borrow();
-        let world = triggers::world(&rules);
+        let world = triggers::world(&rules, self.ivars().ai_working.borrow().clone());
         let result = self
             .engine()
             .apply(rules.evaluate(&world), settings::mode());
@@ -447,6 +476,62 @@ impl Controller {
                 }
             });
         }
+    }
+
+    /// Saves and applies new rules.
+    fn set_rules(&self, rules: Rules) -> io::Result<()> {
+        store::save(&store::rules_path(), &rules)?;
+        *self.ivars().rules.borrow_mut() = rules;
+        self.restart_ai();
+        self.evaluate();
+        Ok(())
+    }
+
+    /// Starts or stops AI-aware sampling to match the rules.
+    fn restart_ai(&self) {
+        let ivars = self.ivars();
+        ivars.ai_tick.set(ivars.ai_tick.get().wrapping_add(1));
+        ivars.ai.take();
+        ivars.ai_working.take();
+        if ivars.rules.borrow().ai_aware {
+            self.sample_ai_after(Duration::ZERO);
+        }
+    }
+
+    /// Reads the process table off the main thread after `delay`, then
+    /// hands the sample to `ai_sampled`.
+    fn sample_ai_after(&self, delay: Duration) {
+        let tick = self.ivars().ai_tick.get();
+        let queue = DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
+            DispatchQoS::Utility,
+        ));
+        let _ = queue.after(walltime_in(delay), move || {
+            let seen = activity::ai_processes();
+            let gpu = activity::gpu_utilization();
+            on_main(None, move |c| c.ai_sampled(tick, &seen, gpu));
+        });
+    }
+
+    fn ai_sampled(&self, tick: u64, seen: &[ai::Seen], gpu: Option<u8>) {
+        let ivars = self.ivars();
+        if tick != ivars.ai_tick.get() {
+            return;
+        }
+        let first = ivars.ai.borrow().is_new();
+        let reason = ivars
+            .ai
+            .borrow_mut()
+            .sample(ivars.started.elapsed(), seen, gpu);
+        if reason != *ivars.ai_working.borrow() {
+            *ivars.ai_working.borrow_mut() = reason;
+            self.evaluate();
+        }
+        // The first sample is only a baseline: look again soon.
+        self.sample_ai_after(if first {
+            Duration::from_secs(3)
+        } else {
+            ai::SAMPLE_EVERY
+        });
     }
 
     /// Closes the Triggers window once the current action has returned,
@@ -611,6 +696,7 @@ fn main() {
         controller.start_for(settings::click_minutes());
     }
     controller.watch_world();
+    controller.restart_ai();
     controller.evaluate();
     controller.refresh();
     app.run();

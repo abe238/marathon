@@ -122,6 +122,7 @@ dependencies = [
  "marathon-core",
  "marathon-engine",
  "marathon-power",
+ "marathon-sensors",
  "serde_json",
 ]
 
@@ -151,6 +152,9 @@ version = "0.1.0"
 [[package]]
 name = "marathon-sensors"
 version = "0.1.0"
+dependencies = [
+ "marathon-core",
+]
 
 [[package]]
 name = "memchr"
