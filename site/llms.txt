@@ -3,6 +3,8 @@
 > Keep a Mac awake from the menu bar or the command line. Rust, macOS 14+, Apple Silicon, Apache 2.0.
 
 - Source: https://github.com/abe238/marathon
+- Install (app + command): `curl -fsSL https://marathon.abediaz.ai/install.sh | sh` or `brew install abe238/tap/marathon`
+- Download the app: https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg (not notarized: the first open needs System Settings > Privacy & Security > Open Anyway on macOS 15+, or right-click > Open on macOS 14)
 - `marathon on [FOR]`: keep awake (FOR = 45m, 2h, 90, 17:30, until 6pm). Without FOR, until `marathon off`.
 - `marathon -- COMMAND`: keep awake only while COMMAND runs; returns its exit code. Use this around long agent runs, builds and backups.
 - `-s` / `--display-sleep-ok`: let the screen sleep, keep the system awake.

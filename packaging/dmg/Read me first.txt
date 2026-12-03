@@ -1,0 +1,16 @@
+Install Marathon: drag Marathon onto the Applications folder next to it.
+
+Opening it the first time takes one extra click. Marathon is free and open source,
+but it isn't from the App Store, so macOS checks with you once:
+
+  macOS 15 or later: open Marathon, then go to System Settings > Privacy & Security
+  and click "Open Anyway".
+
+  macOS 14: right-click Marathon in Applications and choose Open.
+
+After that it opens like any other app. Look for the shoe in your menu bar.
+
+Prefer the terminal? This skips the extra click:
+  curl -fsSL https://marathon.abediaz.ai/install.sh | sh
+
+https://marathon.abediaz.ai
