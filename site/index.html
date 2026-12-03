@@ -120,7 +120,7 @@ footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
     <div class="top">
       <div>
         <h1>Built for the long run, the long-horizon agent run.</h1>
-        <p class="lede">Marathon keeps your Mac awake while your AI agents and local models work, and lets it sleep the moment they are done. A tiny, private menu bar app and <code>marathon</code> command, written in Rust.</p>
+        <p class="lede">Your AI agent is an hour into a big job. Your Mac decides it's nap time. Marathon stops that: it keeps your Mac awake while your agents and local models work, then lets it sleep the second they're done.</p>
         <div class="inst"><pre><span class="c"># awake while the agent runs</span>
 marathon -- claude "fix tests"
 <span class="c"># or just: stay up two hours</span>
@@ -141,8 +141,8 @@ marathon on 2h</pre></div>
         <p class="note">AI-aware mode is coming in the next release: it spots agents like Claude Code, Codex, Cursor and opencode, and local models in ollama, LM Studio, llama.cpp and MLX, and stays up only while they work. Today, put <code>marathon --</code> in front of any agent. Sample menu.</p>
       </div>
     </div>
-    <div class="stats"><div><span class="num">0%</span>CPU while on</div><div><span class="num">0</span>idle wakeups</div><div><span class="num">2.8 MB</span>CLI helper memory</div><div><span class="num">0</span>accounts, trackers or servers</div></div>
-    <p class="note" style="opacity:.75;margin-left:0;max-width:none">Measured on an M4 Pro MacBook Pro. The menu bar app uses about 13 MB.</p>
+    <div class="stats"><div><span class="num">0%</span>CPU while on</div><div><span class="num">0</span>idle wakeups</div><div><span class="num">2.8 MB</span>of memory</div><div><span class="num">0</span>accounts, trackers or servers</div></div>
+    <p class="note" style="opacity:.75;margin-left:0;max-width:none">Measured on an M4 Pro MacBook Pro, command-line helper. The menu bar app uses about 13 MB.</p>
   </div>
 </header>
 
@@ -150,9 +150,9 @@ marathon on 2h</pre></div>
   <div class="in">
     <h2>Three reasons to switch.</h2>
     <div class="grid3">
-      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>Agents think for an hour. Local models pin the GPU. Your Mac should not doze off halfway through. Wrap a run with <code>marathon --</code> and it stays up exactly that long, then lets go. AI-aware mode, coming next, notices on its own.</p></div>
-      <div><h3><span class="num">2</span>It's tiny and private.</h3><p>Rust, 0% CPU and zero wakeups while on, 2.8 MB for the helper. No account, no telemetry, no network. It talks to macOS and to a socket only you can open.</p></div>
-      <div><h3><span class="num">3</span>It's honest, and it can't get stuck.</h3><p>Timers follow the real clock, so a closed lid doesn't stretch them. If Marathon ever crashes, macOS drops its hold, so your Mac is never trapped awake.</p></div>
+      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>Put <code>marathon --</code> in front of an agent, a model download or a build. Your Mac stays awake until it finishes, then goes back to normal. Coming next: AI-aware mode notices on its own.</p></div>
+      <div><h3><span class="num">2</span>It's tiny and private.</h3><p>While it keeps your Mac awake, it uses 0% CPU and a sliver of memory. No account, no tracking, and nothing ever leaves your Mac.</p></div>
+      <div><h3><span class="num">3</span>It's honest, and it can't get stuck.</h3><p>Ask for two hours and you get two hours, even if you close the lid halfway. If Marathon ever crashes, your Mac just goes back to sleeping normally.</p></div>
     </div>
   </div>
 </section>
@@ -161,8 +161,8 @@ marathon on 2h</pre></div>
   <div class="in split">
     <div>
       <h2>Wrap the long thing.</h2>
-      <p>Put <code>marathon --</code> in front of any command. The Mac stays up while it runs, lets go when it ends, and hands back the exit code like nothing happened.</p>
-      <p>Agents, model downloads, builds, backups. Your agent can run it too: it is one line, and <code>status --json</code> tells it what is going on.</p>
+      <p>Put <code>marathon --</code> in front of any command. Your Mac stays awake while it runs and goes back to normal when it ends. Your scripts won't even notice it was there.</p>
+      <p>Agents, model downloads, builds, backups. Your agent can run it too: it's one line.</p>
     </div>
     <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon -s -- codex exec "migrate the tests"
 <span class="c">  …agent works, screen may sleep, Mac may not…</span>
@@ -180,8 +180,8 @@ until 18:00). Held by the Marathon menu bar app.</span>
 
 <section class="band red">
   <div class="in">
-    <h2>It actually holds on.</h2>
-    <p>Every keep-awake app holds a macOS power assertion. The popular Caffeine app takes an 8-second one every 10 seconds, so it holds nothing about a fifth of the time and wakes up to re-take it. Marathon takes one and keeps it. Your idle timer is measured in minutes, so the gap rarely bites. Rarely isn't never.</p>
+    <h2>It never blinks.</h2>
+    <p>Some keep-awake apps let go for a moment every few seconds, then grab on again. Marathon grabs once and holds on until you're done, without checking in even once.</p>
     <div class="fig" id="lanes" role="img" aria-label="Over 60 seconds, Caffeine holds a power assertion for 48 seconds and wakes 6 times. Marathon holds for all 60 seconds and wakes zero times."></div>
   </div>
 </section>
@@ -199,7 +199,7 @@ until 18:00). Held by the Marathon menu bar app.</span>
     <h2>What it does not do.</h2>
     <ul class="nots">
       <li><b>No jiggling your mouse.</b><span>Marathon keeps the Mac awake. It does not pretend you are at your desk.</span></li>
-      <li><b>No account, no telemetry, no network.</b><span>It talks to macOS and to a socket only you can open.</span></li>
+      <li><b>No account, no tracking, no internet.</b><span>Nothing ever leaves your Mac.</span></li>
       <li><b>No closed-lid tricks, yet.</b><span>Close the lid and macOS sleeps, as Apple intends. Plug in a display if you need clamshell.</span></li>
       <li><b>No Intel build, yet.</b><span>macOS 14 or later on Apple Silicon. It is open source, so a pull request could change that.</span></li>
     </ul>
@@ -210,8 +210,8 @@ until 18:00). Held by the Marathon menu bar app.</span>
   <div class="in split">
     <div>
       <h2>Install in about a minute.</h2>
-      <p>No download yet, so you build it. You need Rust, the Xcode Command Line Tools, <code>just</code> and <code>librsvg</code>. Then three lines, and it lands in <code>~/Applications</code> with the CLI linked into <code>~/.local/bin</code>.</p>
-      <p>Prefer to check first? It is a few thousand lines of Rust. <code>unsafe</code> lives only in the three small crates that talk to macOS.</p>
+      <p>No download yet, so you build it. You need Rust and Apple's Command Line Tools. Then three lines, and Marathon lands in your Applications folder.</p>
+      <p>Prefer to read it first? It's all on GitHub, Apache 2.0.</p>
     </div>
     <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> brew install just librsvg
 <span class="p">$</span> git clone https://github.com/abe238/marathon
@@ -223,9 +223,9 @@ until 18:00). Held by the Marathon menu bar app.</span>
 <section class="band alt">
   <div class="in">
     <h2>Questions.</h2>
-    <details><summary>How is this different from <code>caffeinate</code>?</summary><p>Same idea, and Marathon holds the same kind of assertion. It adds a menu bar icon, clock-time deadlines ("until 6pm"), one shared session for app and terminal, and a status you can ask for.</p></details>
-    <details><summary>How do I check it is really holding?</summary><p>Run <code>pmset -g assertions</code>. You will see one Marathon assertion, and it will still be the same one an hour later.</p></details>
-    <details><summary>Does it use battery?</summary><p>Marathon itself wakes zero times while on. Keeping the Mac awake uses power, of course; that is the point. Use <code>-s</code> to let the screen sleep and save most of it.</p></details>
+    <details><summary>Isn't this what <code>caffeinate</code> does?</summary><p>Same idea. Marathon adds a menu bar switch, times like "until 6pm", triggers, and one switch shared by the app and the terminal.</p></details>
+    <details><summary>How do I know it's working?</summary><p>Look at the menu bar: a runner means on. Nerds can run <code>pmset -g assertions</code> and see Marathon listed.</p></details>
+    <details><summary>Does it use battery?</summary><p>Marathon itself uses next to nothing. Keeping a Mac awake does use power, which is the point. Use <code>-s</code> to let the screen sleep and save most of it, or set a battery cut-off.</p></details>
     <details><summary>Why Rust?</summary><p>A small, fast binary with no runtime, and a compiler that keeps the 3 a.m. bugs out. The core logic is plain Rust and is tested on any OS.</p></details>
   </div>
 </section>

@@ -2,96 +2,106 @@
 
 **Built for the long run, the long-horizon agent run.**
 
-Marathon keeps your Mac awake while your AI agents and local models work, and lets it sleep
-the moment they are done. A tiny, private menu bar app and `marathon` command, written in Rust.
-Free, open source, no account, no telemetry.
+Your AI agent is an hour into a big job. Your Mac decides it's nap time. The job dies.
+
+Marathon stops that. It keeps your Mac awake while your agents and local models work, then
+lets it sleep the second they're done. It lives in your menu bar, it works from the terminal,
+and it's free.
 
 ```
-marathon -- claude "fix the flaky test"   # awake exactly as long as the agent runs
-marathon on 2h                            # or just: stay up two hours
+marathon -- claude "fix the flaky test"   # awake for exactly as long as the agent works
+marathon on 2h                            # or just: stay awake for two hours
 ```
 
 ## Why Marathon
 
-1. **It keeps running while your AI does.** Agents think for an hour. Local models pin the
-   GPU. Wrap any run with `marathon --` and the Mac stays up exactly that long, then lets go
-   and hands back the exit code. Coming next: **AI-aware mode**, which notices agents like
-   Claude Code, Codex, Cursor and opencode, and local models in ollama, LM Studio, llama.cpp
-   and MLX, and stays awake only while they work.
-2. **It's tiny and private.** 0% CPU and zero wakeups while on, 2.8 MB for the CLI helper and
-   about 13 MB for the menu bar app (measured on an M4 Pro). No account, no telemetry, no
-   network: it talks to macOS and to a socket only you can open.
-3. **It's honest, and it can't get stuck.** Timers follow the real clock, so a closed lid
-   doesn't stretch them. If Marathon ever crashes, macOS drops its hold, so your Mac is never
-   trapped awake.
+**1. It keeps running while your AI does.**
+Put `marathon --` in front of anything: an agent, a model download, a build, a backup.
+Your Mac stays awake until it finishes, then goes back to normal on its own.
+Coming next: **AI-aware mode**. Marathon will notice when Claude Code, Codex, Cursor, opencode
+and friends are working, or when ollama, LM Studio, llama.cpp or MLX are busy, and stay
+awake just for that. No setup.
 
-And it actually holds on. Marathon takes one macOS power assertion and keeps it for the whole
-session. The popular app it was built to replace takes a fresh 8-second one every 10 seconds,
-so for about 2 seconds out of every 10 it holds nothing at all.
+**2. It's tiny and private.**
+While it keeps your Mac awake, it uses 0% CPU and a sliver of memory. No account, no
+tracking, and nothing ever leaves your Mac.
 
-Triggers can start it for you: while certain apps run, while plugged in, while an external
-display is connected, or during set hours. On battery it stands down below a charge you
-choose, so a forgotten session never drains you to zero.
+**3. It's honest, and it never gets stuck.**
+Ask for two hours and you get two hours, even if you close the lid halfway through. And if
+Marathon ever crashes, your Mac simply goes back to sleeping normally. It can't get trapped
+awake.
 
 ## The menu bar
 
-Click the icon to turn it on or off. Right-click (or Option/Control-click) for the rest:
-timers, triggers, "let the screen sleep", what a click does, start at login.
+Click the icon to turn it on or off. Right-click for the rest: timers, "let the screen
+sleep", start at login, and triggers.
 
 | Icon | Means |
 |---|---|
 | Shoe | Off. Your Mac sleeps like normal. |
-| Runner | On, no finish line. |
+| Runner | On. No finish line. |
 | Stopwatch `1:05` | On with a timer. Time left sits beside it. |
+
+**Triggers** turn Marathon on for you: while certain apps are open, while you're plugged in,
+while an external display is connected, or during hours you pick. On battery, it can bow out
+below a charge you choose, so a forgotten session never runs you down to zero.
 
 ## The command
 
 ```
-marathon on                    # awake until `marathon off`
-marathon on 2h                 # for 2 hours (also 45m, 1h30m, 90 = minutes)
-marathon on until 6pm          # until a clock time (also 17:30, 5:30pm)
-marathon on 2h -s              # -s / --display-sleep-ok: the screen may turn off,
-                               #   only the Mac itself stays up
-marathon off                   # done; sleep is allowed again
-marathon toggle                # on if off, off if on (one shortcut for both)
-marathon status [--json]       # on or off, time left, who holds it
-marathon -- ./backup.sh        # awake only while the command runs
-marathon help on               # help for one command
+marathon on                    # stay awake until you say stop
+marathon on 2h                 # for 2 hours (also 45m, 1h30m, or 90 for minutes)
+marathon on until 6pm          # until a time (also 17:30, 5:30pm)
+marathon on 2h -s              # let the screen turn off, keep the Mac running
+marathon off                   # done, sleep like normal
+marathon toggle                # flip it (handy for one keyboard shortcut)
+marathon status                # is it on, and for how long
+marathon -- ./backup.sh        # stay awake while this runs
+marathon help                  # everything, in plain words
 ```
 
-The command and the app share one session. If the app is running, `marathon` talks to it.
-If not, `marathon` starts a tiny helper that leaves on its own when the session ends.
-Curious what is holding your Mac awake right now? `pmset -g assertions` tells all.
+The app and the command are the same switch. Turn it on in one, turn it off in the other.
 
 ## Install
 
-There's no download yet, so you build it (about a minute). You need Rust (stable), the Xcode
-Command Line Tools, [`just`](https://github.com/casey/just) and `librsvg` for the icon.
+There's no download yet, so you build it. It takes about a minute. You need
+[Rust](https://rustup.rs), Apple's Command Line Tools (`xcode-select --install`), and two
+small tools from Homebrew:
 
 ```
+brew install just librsvg
 git clone https://github.com/abe238/marathon
 cd marathon
-just install   # builds Marathon.app, puts it in ~/Applications,
-               # links the CLI to ~/.local/bin/marathon
+just install
 ```
 
-Needs macOS 14 or later on Apple Silicon.
+That puts Marathon in your Applications folder and the `marathon` command in
+`~/.local/bin`. Needs macOS 14 or later on an Apple Silicon Mac.
 
-## Under the hood
+## How it works (for the curious)
 
-| Crate | Job |
+- Marathon asks macOS to stay awake once, and keeps that request open for the whole session.
+  It doesn't re-ask every few seconds, so it never has a gap and never wakes up to check in.
+  You can see it with `pmset -g assertions`.
+- Timers are set to a real clock time, so time spent asleep with the lid closed still counts.
+- macOS cancels the request automatically if Marathon quits or crashes. That's why it can't
+  get stuck.
+- The menu bar app and the command talk over a private local connection only your user
+  account can open. With no app running, the command starts a tiny helper that leaves on its
+  own when you're done.
+
+| Folder | What's inside |
 |---|---|
-| `crates/core` | Pure Rust: sessions, deadlines, triggers, duration parsing, the IPC protocol. Tests anywhere. |
-| `crates/power` | The IOKit power assertion, wrapped so it is released when dropped. |
-| `crates/sensors` | Power source, battery and display state, for triggers. |
-| `crates/engine` | The running service: session, assertion, deadline timer, local socket. |
+| `crates/core` | The rules: sessions, timers, triggers, parsing "2h" and "6pm". Plain Rust, tested anywhere. |
+| `crates/power` | The one place that asks macOS to stay awake. |
+| `crates/sensors` | Reads battery, charger and display state for triggers. |
+| `crates/engine` | The part that runs: holds the request, keeps time, answers the command. |
 | `crates/cli` | The `marathon` command. |
-| `crates/app` | The menu bar app (AppKit through objc2, no web view). |
+| `crates/app` | The menu bar app. Native AppKit, no web view. |
 
-`unsafe` is allowed only in the three crates that talk to macOS (`power`, `sensors` and
-`app`); the rest forbid it. Run `just gate` before sending a change: format, clippy with warnings as errors,
-tests, the `unsafe` rule, and `cargo deny`. Design notes live in
-[docs/decisions.md](docs/decisions.md).
+Only the three folders that talk to macOS (`power`, `sensors`, `app`) may use `unsafe` Rust.
+Before sending a change, run `just gate`: formatting, lints, tests and dependency checks.
+Design notes are in [docs/decisions.md](docs/decisions.md).
 
 ## License
 

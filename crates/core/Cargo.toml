@@ -1,6 +1,6 @@
 [package]
 name = "marathon-core"
-description = "Platform-independent session logic for Marathon"
+description = "Marathon's rules: sessions, timers, triggers and time parsing"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

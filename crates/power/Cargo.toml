@@ -1,6 +1,6 @@
 [package]
 name = "marathon-power"
-description = "IOKit power assertion guard; the only Marathon crate allowed `unsafe`"
+description = "The one place Marathon asks macOS to stay awake"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
