@@ -5,6 +5,9 @@
 You kicked off a four-hour agent run and went to get a $9 matcha. Your Mac went to sleep.
 Your agent died at 61% context. The demo is at 3.
 
+We are not [Tibo](https://x.com/thsottiaux), so we can't keep your weekly credits going, but
+we'll keep your Mac running at least.
+
 Marathon fixes that. It keeps your Mac awake while your agents cook and your local models run
 hot, then lets it sleep when they're done. Menu bar app plus a command. Free. No waitlist.
 
@@ -23,14 +26,10 @@ working, or when ollama, LM Studio, llama.cpp or MLX are pinning the GPU, and st
 exactly that. Zero config, zero prompts.
 
 **2. It's tiny and private.**
-0% CPU while it works. Leaner than your burn rate. No account, no telemetry, no "AI insights
-dashboard". Nothing leaves your Mac.
+No telemetry, no "AI insights dashboard cloud subscription". No, we are not raising.
 
-**3. It's honest, and it never loses your place.**
-Ask for 2 hours, get 2 hours, even if you close the lid halfway. Coming next: if your Mac or
-Marathon crashes, it comes right back where it was, same timer, same settings. If Marathon
-was the one that crashed, it restarts with your saved settings. Cleaner recovery than your
-last pivot.
+**3. It can't get stuck awake.**
+A crash releases the hold. More reliable than Gary's gbrain.
 
 ## The menu bar
 
