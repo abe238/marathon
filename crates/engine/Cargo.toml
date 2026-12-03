@@ -1,9 +1,10 @@
 [package]
 name = "marathon-engine"
-description = "Marathon's running service: session, assertion, deadline thread and IPC server"
+description = "The part of Marathon that runs: keeps the Mac awake, keeps time, answers the command"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
