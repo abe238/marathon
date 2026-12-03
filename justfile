@@ -38,3 +38,38 @@ deny:
 # Release build of everything.
 build:
     cargo build --release --workspace
+
+version := `sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1`
+app := "dist/Marathon.app"
+
+# Assemble and ad-hoc sign dist/Marathon.app (app + CLI in Contents/Helpers).
+bundle: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf "{{app}}" dist/AppIcon.iconset
+    mkdir -p "{{app}}/Contents/MacOS" "{{app}}/Contents/Helpers" "{{app}}/Contents/Resources" dist/AppIcon.iconset
+    cp target/release/marathon-app "{{app}}/Contents/MacOS/Marathon"
+    cp target/release/marathon "{{app}}/Contents/Helpers/marathon"
+    sed "s/VERSION/{{version}}/g" packaging/Info.plist > "{{app}}/Contents/Info.plist"
+    for s in 16 32 128 256 512; do
+      rsvg-convert -w $s -h $s packaging/AppIcon.svg -o dist/AppIcon.iconset/icon_${s}x${s}.png
+      rsvg-convert -w $((s*2)) -h $((s*2)) packaging/AppIcon.svg -o dist/AppIcon.iconset/icon_${s}x${s}@2x.png
+    done
+    iconutil -c icns dist/AppIcon.iconset -o "{{app}}/Contents/Resources/AppIcon.icns"
+    codesign --force --sign - "{{app}}/Contents/Helpers/marathon"
+    codesign --force --sign - --identifier com.github.abe238.marathon "{{app}}"
+    codesign --verify --strict "{{app}}"
+    echo "built {{app}} ({{version}})"
+
+# Install to ~/Applications, link the CLI into Homebrew's bin, and (re)start the app.
+install: bundle
+    #!/usr/bin/env bash
+    set -euo pipefail
+    osascript -e 'quit app id "com.github.abe238.marathon"' 2>/dev/null || true
+    pkill -x Marathon 2>/dev/null || true
+    mkdir -p ~/Applications
+    rm -rf ~/Applications/Marathon.app
+    cp -R "{{app}}" ~/Applications/Marathon.app
+    ln -sf ~/Applications/Marathon.app/Contents/Helpers/marathon /opt/homebrew/bin/marathon
+    open ~/Applications/Marathon.app
+    echo "installed ~/Applications/Marathon.app and /opt/homebrew/bin/marathon"
