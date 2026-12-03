@@ -75,8 +75,8 @@ pub struct World {
     /// Battery charge in percent, or `None` without a battery.
     pub battery: Option<u8>,
     pub external_display: bool,
-    /// Why AI-aware mode wants the Mac awake ("Claude Code is working").
-    pub ai_working: Option<String>,
+    /// Whether AI-aware mode sees an agent or model at work.
+    pub ai_working: bool,
     /// Local wall-clock time.
     pub now: DateTime,
 }
@@ -105,8 +105,10 @@ impl Rules {
             .filter(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
             .map(|app| format!("{} is running", app.trim()))
             .collect();
-        if let (true, Some(ai)) = (self.ai_aware, &w.ai_working) {
-            reasons.push(ai.clone());
+        if self.ai_aware && w.ai_working {
+            // One steady reason, so turning off pauses AI-aware mode as a
+            // whole, whichever tool is busy next.
+            reasons.push(AI_REASON.into());
         }
         if self.on_ac_power && w.on_ac_power {
             reasons.push("on the power adapter".into());
@@ -126,6 +128,9 @@ impl Rules {
         }
     }
 }
+
+/// The trigger reason while AI-aware mode holds.
+pub const AI_REASON: &str = "AI is working";
 
 impl Rules {
     /// The battery level the Triggers window suggests: low enough that

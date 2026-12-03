@@ -7,7 +7,7 @@ use objc2_app_kit::NSWorkspace;
 /// A snapshot of the world. Each sensor is read only when a rule needs
 /// it, and only the running apps a rule watches are kept. `ai_working` is
 /// AI-aware mode's latest finding, which the app samples on its own clock.
-pub fn world(rules: &Rules, ai_working: Option<String>) -> World {
+pub fn world(rules: &Rules, ai_working: bool) -> World {
     let running_apps = if rules.apps.is_empty() {
         Vec::new()
     } else {

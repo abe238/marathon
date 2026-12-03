@@ -225,6 +225,14 @@ impl Prefs {
         }
     }
 
+    pub fn set_ai_aware(&self, on: bool) {
+        self.ai.setState(if on {
+            NSControlStateValueOn
+        } else {
+            NSControlStateValueOff
+        });
+    }
+
     /// The rules the form describes, or what to fix first.
     pub fn read(&self) -> Result<Rules, String> {
         let apps = text(&self.apps)

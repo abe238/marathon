@@ -358,7 +358,6 @@ fn run_command(mode: Mode, argv: &[String]) -> Result<ExitCode, String> {
 
 /// `marathon ai`: holds an assertion while AI is working, until killed.
 fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
-    let start = Instant::now();
     let mut watch = ai::Watch::default();
     let mut held: Option<(Assertion, String)> = None;
     println!(
@@ -366,7 +365,7 @@ fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
         mode.describe()
     );
     loop {
-        let now = start.elapsed();
+        let now = activity::now();
         let reason = watch.sample(now, &activity::ai_processes(), activity::gpu_utilization());
         if reason != held.as_ref().map(|(_, r)| r.clone()) {
             let clock = format_clock(Timestamp::now(), &TimeZone::system());
@@ -391,27 +390,23 @@ fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
 /// `marathon ai check`: one 3-second look, printed.
 fn check_ai() -> Result<ExitCode, String> {
     let gap = Duration::from_secs(3);
-    let before = activity::ai_processes();
+    let mut watch = ai::Watch::default();
+    let gpu = activity::gpu_utilization();
+    watch.sample(activity::now(), &activity::ai_processes(), gpu);
     std::thread::sleep(gap);
     let after = activity::ai_processes();
-    let gpu = activity::gpu_utilization();
     if after.is_empty() {
         println!("No AI tools running.");
     }
     for s in &after {
-        let was = before
-            .iter()
-            .find(|b| b.pid == s.pid)
-            .map_or(s.cpu, |b| b.cpu);
-        let pct = s.cpu.saturating_sub(was).as_secs_f64() / gap.as_secs_f64() * 100.0;
+        let pct = watch.share(s, gap) * 100.0;
         println!("{:<15} pid {:<7} {pct:5.1}% CPU", s.tool.label, s.pid);
     }
+    let gpu = activity::gpu_utilization();
     if let Some(g) = gpu {
         println!("{:<27} {g:4}% busy", "GPU");
     }
-    let mut watch = ai::Watch::default();
-    watch.sample(Duration::ZERO, &before, gpu);
-    match watch.sample(gap, &after, gpu) {
+    match watch.sample(activity::now(), &after, gpu) {
         Some(r) => println!("AI-aware mode would keep the Mac awake: {r}."),
         None => println!("AI-aware mode would let the Mac sleep."),
     }

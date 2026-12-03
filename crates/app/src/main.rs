@@ -9,12 +9,12 @@ mod triggers;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
 use marathon_core::ai;
 use marathon_core::protocol::{Holder, Request, Status};
-use marathon_core::rules::Rules;
+use marathon_core::rules::{AI_REASON, Rules};
 use marathon_core::{TimeZone, Timestamp, Until};
 use marathon_engine::ipc::Server;
 use marathon_engine::{Engine, store, walltime_at, walltime_in};
@@ -65,7 +65,6 @@ struct Ivars {
     ai: RefCell<ai::Watch>,
     ai_working: RefCell<Option<String>>,
     ai_tick: Cell<u64>,
-    started: Instant,
 }
 
 define_class!(
@@ -121,6 +120,10 @@ define_class!(
         fn toggle_ai(&self, _sender: &NSMenuItem) {
             let mut rules = self.ivars().rules.borrow().clone();
             rules.ai_aware = !rules.ai_aware;
+            // An open Triggers window shows the change, so its Save keeps it.
+            if let Some(p) = self.ivars().prefs.borrow().as_ref() {
+                p.set_ai_aware(rules.ai_aware);
+            }
             if let Err(e) = self.set_rules(rules) {
                 *self.ivars().error.borrow_mut() = Some(format!("Couldn't save the setting: {e}"));
                 self.refresh();
@@ -280,7 +283,6 @@ impl Controller {
             ai: RefCell::default(),
             ai_working: RefCell::new(None),
             ai_tick: Cell::new(0),
-            started: Instant::now(),
         });
         // SAFETY: NSObject's init has this signature.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -452,7 +454,7 @@ impl Controller {
     /// arms a timer for the schedule's next start or end.
     fn evaluate(&self) {
         let rules = self.ivars().rules.borrow();
-        let world = triggers::world(&rules, self.ivars().ai_working.borrow().clone());
+        let world = triggers::world(&rules, self.ivars().ai_working.borrow().is_some());
         let result = self
             .engine()
             .apply(rules.evaluate(&world), settings::mode());
@@ -481,8 +483,12 @@ impl Controller {
     /// Saves and applies new rules.
     fn set_rules(&self, rules: Rules) -> io::Result<()> {
         store::save(&store::rules_path(), &rules)?;
+        let ai_flipped = self.ivars().rules.borrow().ai_aware != rules.ai_aware;
         *self.ivars().rules.borrow_mut() = rules;
-        self.restart_ai();
+        // Other edits keep AI-aware mode's history and grace period.
+        if ai_flipped {
+            self.restart_ai();
+        }
         self.evaluate();
         Ok(())
     }
@@ -518,12 +524,10 @@ impl Controller {
             return;
         }
         let first = ivars.ai.borrow().is_new();
-        let reason = ivars
-            .ai
-            .borrow_mut()
-            .sample(ivars.started.elapsed(), seen, gpu);
-        if reason != *ivars.ai_working.borrow() {
-            *ivars.ai_working.borrow_mut() = reason;
+        let reason = ivars.ai.borrow_mut().sample(activity::now(), seen, gpu);
+        let flipped = reason.is_some() != ivars.ai_working.borrow().is_some();
+        *ivars.ai_working.borrow_mut() = reason;
+        if flipped {
             self.evaluate();
         }
         // The first sample is only a baseline: look again soon.
@@ -589,7 +593,14 @@ impl Controller {
             &status.trigger,
         ) {
             (Some(s), Some(when), _) => format!("{}: {when}", s.mode.describe()),
-            (None, _, Some(t)) => format!("On by itself while {t}"),
+            (None, _, Some(t)) => {
+                // Name the AI tool at work, which the trigger leaves out.
+                let t = match self.ivars().ai_working.borrow().as_ref() {
+                    Some(tool) => t.replace(AI_REASON, tool),
+                    None => t.clone(),
+                };
+                format!("On by itself while {t}")
+            }
             _ => match (&status.paused_trigger, status.battery_low) {
                 (Some(p), _) => format!("Off; the trigger \"{p}\" is paused until that changes"),
                 (None, Some(pct)) => format!("Turned off at {pct}% battery to save power"),

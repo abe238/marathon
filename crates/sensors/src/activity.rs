@@ -11,7 +11,8 @@ use marathon_core::ai::{self, Seen};
 use crate::{CFTypeRef, Owned, number};
 
 const PROC_PIDTBSDINFO: c_int = 3;
-const PROC_PIDTASKINFO: c_int = 4;
+const RUSAGE_INFO_V2: c_int = 2;
+const CLOCK_MONOTONIC: c_int = 6;
 const CTL_KERN: c_int = 1;
 const KERN_PROCARGS2: c_int = 49;
 
@@ -29,14 +30,17 @@ struct BsdInfo {
     start: [u64; 2],
 }
 
+/// `rusage_info_v2`: CPU times in Mach ticks, the process's own and
+/// those of children it has reaped.
 #[repr(C)]
-struct TaskInfo {
-    virtual_size: u64,
-    resident_size: u64,
-    total_user: u64,
-    total_system: u64,
-    threads: [u64; 2],
-    counters: [i32; 12],
+struct Rusage {
+    uuid: [u8; 16],
+    user_time: u64,
+    system_time: u64,
+    counters: [u64; 8],
+    child_user_time: u64,
+    child_system_time: u64,
+    rest: [u64; 6],
 }
 
 #[repr(C)]
@@ -59,6 +63,8 @@ unsafe extern "C" {
         newlen: usize,
     ) -> c_int;
     fn mach_timebase_info(info: *mut Timebase) -> c_int;
+    fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: *mut c_void) -> c_int;
+    fn clock_gettime_nsec_np(clock: c_int) -> u64;
 }
 
 #[link(name = "IOKit", kind = "framework")]
@@ -143,12 +149,32 @@ fn args(pid: u32) -> Vec<String> {
         .collect()
 }
 
-/// CPU time, converting the kernel's ticks to time.
+/// A clock for AI-aware mode's grace period that keeps counting while
+/// the Mac sleeps, unlike `Instant`.
+pub fn now() -> Duration {
+    // SAFETY: a plain clock read.
+    Duration::from_nanos(unsafe { clock_gettime_nsec_np(CLOCK_MONOTONIC) })
+}
+
+/// CPU time of `pid` and the children it has reaped, or zero if it is
+/// gone or not ours to read.
 fn cpu_time(pid: u32, timebase: &Timebase) -> Duration {
-    let Some(t) = pidinfo::<TaskInfo>(pid, PROC_PIDTASKINFO) else {
+    let mut out = std::mem::MaybeUninit::<Rusage>::zeroed();
+    // SAFETY: the buffer is a full `rusage_info_v2`.
+    if unsafe { proc_pid_rusage(pid as c_int, RUSAGE_INFO_V2, out.as_mut_ptr().cast()) } != 0 {
         return Duration::ZERO;
-    };
-    let ticks = u128::from(t.total_user + t.total_system);
+    }
+    // SAFETY: the call succeeded and filled the plain-data struct.
+    let r = unsafe { out.assume_init() };
+    let ticks = [
+        r.user_time,
+        r.system_time,
+        r.child_user_time,
+        r.child_system_time,
+    ]
+    .iter()
+    .map(|&t| u128::from(t))
+    .sum::<u128>();
     let nanos = ticks * u128::from(timebase.numer) / u128::from(timebase.denom.max(1));
     Duration::from_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
 }
@@ -172,15 +198,20 @@ pub fn ai_processes() -> Vec<Seen> {
             let interpreter = ai::INTERPRETERS
                 .iter()
                 .any(|p| name.to_lowercase().starts_with(p));
-            let args = if interpreter { args(i.pid) } else { Vec::new() };
+            let args = if interpreter || ai::is_version(&name) {
+                args(i.pid)
+            } else {
+                Vec::new()
+            };
             ai::identify(&name, &args).map(|t| (i.pid, t))
         })
         .collect();
-    // The nearest tool at or above each process, if any.
+    // The nearest tool at or above each process, if any. A desktop app
+    // owns only itself.
     let owner = |mut pid: u32| {
-        for _ in 0..64 {
-            if tools.contains_key(&pid) {
-                return Some(pid);
+        for depth in 0..64 {
+            if let Some(tool) = tools.get(&pid) {
+                return (depth == 0 || tool.kind != ai::Kind::App).then_some(pid);
             }
             match parent.get(&pid) {
                 Some(&p) if p != pid && p > 1 => pid = p,
@@ -192,18 +223,21 @@ pub fn ai_processes() -> Vec<Seen> {
     let mut timebase = Timebase::default();
     // SAFETY: a valid out pointer.
     unsafe { mach_timebase_info(&mut timebase) };
-    let mut cpu: HashMap<u32, Duration> = HashMap::new();
+    let mut procs: HashMap<u32, Vec<(u32, Duration)>> = HashMap::new();
     for i in &infos {
         if let Some(r) = owner(i.pid) {
-            *cpu.entry(r).or_default() += cpu_time(i.pid, &timebase);
+            procs
+                .entry(r)
+                .or_default()
+                .push((i.pid, cpu_time(i.pid, &timebase)));
         }
     }
-    let mut seen: Vec<Seen> = cpu
+    let mut seen: Vec<Seen> = procs
         .into_iter()
-        .map(|(pid, cpu)| Seen {
+        .map(|(pid, procs)| Seen {
             pid,
             tool: tools[&pid],
-            cpu,
+            procs,
         })
         .collect();
     seen.sort_by_key(|s| s.pid);
@@ -212,6 +246,10 @@ pub fn ai_processes() -> Vec<Seen> {
 
 /// The busiest GPU's "Device Utilization %", if the driver reports it.
 pub fn gpu_utilization() -> Option<u8> {
+    let (stats_key, util_key) = (
+        Owned::string("PerformanceStatistics")?,
+        Owned::string("Device Utilization %")?,
+    );
     let mut iter = 0u32;
     // SAFETY: the matching dictionary is consumed by the call; `iter` is a
     // valid out pointer.
@@ -221,10 +259,6 @@ pub fn gpu_utilization() -> Option<u8> {
     if err != 0 {
         return None;
     }
-    let (stats_key, util_key) = (
-        Owned::string("PerformanceStatistics")?,
-        Owned::string("Device Utilization %")?,
-    );
     let mut best: Option<i32> = None;
     loop {
         // SAFETY: `iter` is a live iterator; each entry is released below.
@@ -256,7 +290,7 @@ mod tests {
     #[test]
     fn struct_sizes_match_the_kernel() {
         assert_eq!(size_of::<BsdInfo>(), 136);
-        assert_eq!(size_of::<TaskInfo>(), 96);
+        assert_eq!(size_of::<Rusage>(), 160);
     }
 
     #[test]
@@ -268,7 +302,19 @@ mod tests {
         let mut tb = Timebase::default();
         // SAFETY: a valid out pointer.
         unsafe { mach_timebase_info(&mut tb) };
-        assert!(cpu_time(me, &tb) > Duration::ZERO);
+        // Burn about 300 ms of CPU and check the reading tracks it.
+        let before = cpu_time(me, &tb);
+        let start = std::time::Instant::now();
+        let mut x = 0u64;
+        while start.elapsed() < Duration::from_millis(300) {
+            x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
+        }
+        let used = cpu_time(me, &tb) - before;
+        assert!(
+            used > Duration::from_millis(150) && used < Duration::from_secs(2),
+            "{used:?}"
+        );
+        assert!(now() > Duration::ZERO);
     }
 
     #[test]

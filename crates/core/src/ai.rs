@@ -62,7 +62,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { label: "Windsurf", kind: App, names: &["Windsurf"] },
     // Local model runners.
     Tool { label: "Ollama", kind: Server, names: &["ollama"] },
-    Tool { label: "llama.cpp", kind: Server, names: &["llama-server", "llama-cli", "llama-run", "llama"] },
+    Tool { label: "llama.cpp", kind: Server, names: &["llama-server", "llama-cli", "llama-run"] },
     Tool { label: "MLX", kind: Server, names: &["mlx_lm", "mlx-lm", "mlx_vlm", "mlx-serve", "mlx_serve"] },
     Tool { label: "LM Studio", kind: Server, names: &["lm studio", "lms", "lmstudio"] },
     Tool { label: "oMLX", kind: Server, names: &["omlx"] },
@@ -81,8 +81,21 @@ pub const INTERPRETERS: &[&str] = &[
     "node", "bun", "deno", "python", "python3", "uv", "uvx", "npx", "java",
 ];
 
+const SOURCE_FILES: &[&str] = &[".js", ".mjs", ".cjs", ".ts", ".py", ".rb", ".sh"];
+
+/// Whether a process name is a bare version number, as when a tool runs
+/// from a versioned file (`~/.local/share/claude/versions/2.1.335`); its
+/// first argument then names it.
+pub fn is_version(name: &str) -> bool {
+    name.split('.').count() >= 2
+        && name
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// The tool a process is, from its name and, for interpreters, the first
-/// few arguments.
+/// few arguments. A process named by a version number goes by its first
+/// argument.
 pub fn identify(name: &str, args: &[String]) -> Option<&'static Tool> {
     if let Some(app) = TOOLS
         .iter()
@@ -90,16 +103,24 @@ pub fn identify(name: &str, args: &[String]) -> Option<&'static Tool> {
     {
         return Some(app);
     }
+    if is_version(name) {
+        let first = args.first()?;
+        return identify(first.rsplit('/').next().unwrap_or(first), &[]);
+    }
     let name = name.to_lowercase();
     let interpreter = INTERPRETERS
         .iter()
         .any(|i| name == *i || name.starts_with(&format!("{i}3.")));
+    // An interpreter's script names the tool when it is an installed
+    // command (`…/bin/pi`) or a module (`-m mlx_lm.server`), not a source
+    // file (`llama.py`, `jan.config.js`), which could be anything.
     let candidates = std::iter::once(name.clone()).chain(
         args.iter()
             .skip(1)
             .filter(|a| !a.starts_with('-'))
             .take(if interpreter { 2 } else { 0 })
-            .map(|a| a.rsplit('/').next().unwrap_or(a).to_lowercase()),
+            .map(|a| a.rsplit('/').next().unwrap_or(a).to_lowercase())
+            .filter(|a| !SOURCE_FILES.iter().any(|ext| a.ends_with(ext))),
     );
     candidates.into_iter().find_map(|c| {
         TOOLS
@@ -116,22 +137,27 @@ fn matches(name: &str, candidate: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('.'))
 }
 
-/// One running AI tool, with the CPU time used so far by it and every
-/// process it started (an agent's builds and tests count as its work),
-/// except those under another AI tool, which count for that one.
+/// One running AI tool and the processes whose CPU time counts as its
+/// work: itself and everything it started (an agent's builds and tests),
+/// except what runs under another AI tool. A desktop app counts only its
+/// own process, since its helpers and terminals do much that isn't AI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seen {
     pub pid: u32,
     pub tool: &'static Tool,
-    pub cpu: Duration,
+    /// Each process's CPU time so far, including children it has reaped,
+    /// so commands that start and finish between samples still count.
+    pub procs: Vec<(u32, Duration)>,
 }
 
 /// Average CPU use, as a share of one core, that counts as working.
 const AGENT_BUSY: f64 = 0.005;
 const SERVER_BUSY: f64 = 0.05;
 const APP_BUSY: f64 = 0.05;
-/// GPU use that counts as a model running, while a model server is up.
+/// GPU use that counts as a model running, while a model runner also
+/// shows some life of its own (so an idle runner doesn't claim a video).
 const GPU_BUSY: u8 = 20;
+const SERVER_ALIVE: f64 = 0.005;
 
 /// How often to look. Each look reads the process table once: well under
 /// a millisecond of CPU.
@@ -144,7 +170,7 @@ pub const GRACE: Duration = Duration::from_secs(5 * 60);
 /// Turns a series of samples into "is AI working right now".
 #[derive(Debug, Default)]
 pub struct Watch {
-    /// CPU time per pid at the last sample, and when that was.
+    /// CPU time per process at the last sample, and when that was.
     last: HashMap<u32, Duration>,
     last_at: Option<Duration>,
     /// When work was last seen, and by which tool.
@@ -152,36 +178,48 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Takes a sample: the AI tools running at `now` (a monotonic clock)
-    /// and the GPU use in percent, if known. Returns why to stay awake.
-    pub fn sample(&mut self, now: Duration, seen: &[Seen], gpu: Option<u8>) -> Option<String> {
-        let elapsed = self.last_at.map(|t| now.saturating_sub(t));
-        // When several work at once, name an agent before a model runner
-        // before an app: the most specific answer to "what is working".
-        let working = seen
-            .iter()
-            .filter(|s| {
-                let Some(elapsed) = elapsed.filter(|e| !e.is_zero()) else {
-                    return false;
-                };
-                let before = self.last.get(&s.pid).copied().unwrap_or(s.cpu);
-                let share = s.cpu.saturating_sub(before).as_secs_f64() / elapsed.as_secs_f64();
-                share
-                    >= match s.tool.kind {
-                        Agent => AGENT_BUSY,
-                        Server => SERVER_BUSY,
-                        App => APP_BUSY,
-                    }
-            })
-            .min_by_key(|s| s.tool.kind as u8);
-        let gpu_server = seen
-            .iter()
-            .find(|s| s.tool.kind == Server)
-            .filter(|_| gpu.is_some_and(|g| g >= GPU_BUSY));
-        if let Some(s) = working.or(gpu_server) {
-            self.busy = Some((now, s.tool.label));
+    /// The share of one core `s` used since the last sample, `elapsed`
+    /// ago. Each process counts only what it gained, so a child that exits
+    /// doesn't cancel out the rest; a process new since then counts from
+    /// its next sample.
+    pub fn share(&self, s: &Seen, elapsed: Duration) -> f64 {
+        if elapsed.is_zero() {
+            return 0.0;
         }
-        self.last = seen.iter().map(|s| (s.pid, s.cpu)).collect();
+        let gained: Duration = s
+            .procs
+            .iter()
+            .filter_map(|(pid, cpu)| self.last.get(pid).map(|was| cpu.saturating_sub(*was)))
+            .sum();
+        gained.as_secs_f64() / elapsed.as_secs_f64()
+    }
+
+    /// Takes a sample: the AI tools running at `now` (a clock that keeps
+    /// counting while the Mac sleeps) and the GPU use in percent, if known.
+    /// Returns which tool is working, if any worked within the grace period.
+    pub fn sample(&mut self, now: Duration, seen: &[Seen], gpu: Option<u8>) -> Option<String> {
+        if let Some(elapsed) = self.last_at.map(|t| now.saturating_sub(t)) {
+            let gpu_busy = gpu.is_some_and(|g| g >= GPU_BUSY);
+            // When several work at once, name an agent before a model
+            // runner before an app: the most specific answer.
+            let working = seen
+                .iter()
+                .filter(|s| {
+                    let share = self.share(s, elapsed);
+                    share
+                        >= match s.tool.kind {
+                            Agent => AGENT_BUSY,
+                            Server if gpu_busy => SERVER_ALIVE,
+                            Server => SERVER_BUSY,
+                            App => APP_BUSY,
+                        }
+                })
+                .min_by_key(|s| s.tool.kind as u8);
+            if let Some(s) = working {
+                self.busy = Some((now, s.tool.label));
+            }
+        }
+        self.last = seen.iter().flat_map(|s| s.procs.iter().copied()).collect();
         self.last_at = Some(now);
         self.reason(now)
     }
@@ -192,7 +230,7 @@ impl Watch {
         self.last_at.is_none()
     }
 
-    /// Why to stay awake at `now`, if AI worked within the grace period.
+    /// Which tool worked within the grace period before `now`, if any.
     pub fn reason(&self, now: Duration) -> Option<String> {
         let (at, label) = self.busy?;
         (now.saturating_sub(at) < GRACE).then(|| format!("{label} is working"))
@@ -234,6 +272,14 @@ mod tests {
         // A non-interpreter's arguments don't count, nor do unknown names.
         assert_eq!(label("vim", &["vim", "claude"]), None);
         assert_eq!(label("node", &["node", "server.js"]), None);
+        assert_eq!(label("node", &["node", "jan.config.js"]), None);
+        assert_eq!(label("python3", &["python3", "llama.py"]), None);
+        assert_eq!(label("claude.exe", &[]), Some("Claude Code"));
+        assert_eq!(
+            label("2.1.335", &["claude", "--resume"]),
+            Some("Claude Code")
+        );
+        assert_eq!(label("2.1.335", &["/usr/bin/vim"]), None);
         assert_eq!(label("claudette", &[]), None);
         // The Claude app is not the `claude` command.
         assert_eq!(label("Claude", &[]), Some("the Claude app"));
@@ -248,8 +294,26 @@ mod tests {
         Seen {
             pid,
             tool: tool(label),
-            cpu: Duration::from_millis(cpu_ms),
+            procs: vec![(pid, Duration::from_millis(cpu_ms))],
         }
+    }
+
+    #[test]
+    fn a_child_exiting_does_not_hide_work() {
+        let ms = Duration::from_millis;
+        let tree = |procs: Vec<(u32, Duration)>| Seen {
+            pid: 7,
+            tool: tool("Claude Code"),
+            procs,
+        };
+        let mut w = Watch::default();
+        // The agent, and a build it started.
+        w.sample(S(0), &[tree(vec![(7, ms(10_000)), (8, ms(100_000))])], None);
+        // The build exited; the agent itself did 500 ms of work.
+        assert!(
+            w.sample(S(15), &[tree(vec![(7, ms(10_500))])], None)
+                .is_some()
+        );
     }
 
     const S: fn(u64) -> Duration = Duration::from_secs;
@@ -292,12 +356,16 @@ mod tests {
         w.sample(S(0), &[seen(9, "Ollama", 0)], None);
         // 400 ms in 15 s (2.7%) is not enough for a server...
         assert_eq!(w.sample(S(15), &[seen(9, "Ollama", 400)], None), None);
-        // ...but a busy GPU while it runs is.
+        // ...but a busy GPU while it shows some life (1.3%) is.
         assert_eq!(
-            w.sample(S(30), &[seen(9, "Ollama", 400)], Some(85))
+            w.sample(S(30), &[seen(9, "Ollama", 600)], Some(85))
                 .as_deref(),
             Some("Ollama is working")
         );
+        // A busy GPU with an idle runner open (a video, a game) is not AI.
+        let mut w = Watch::default();
+        w.sample(S(0), &[seen(9, "Ollama", 0)], Some(90));
+        assert_eq!(w.sample(S(15), &[seen(9, "Ollama", 10)], Some(90)), None);
         // A busy GPU with no model server (a game, a video) is not AI.
         let mut w = Watch::default();
         w.sample(S(0), &[seen(7, "Claude Code", 0)], Some(90));
