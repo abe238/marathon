@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Marathon for Mac</title>
-<meta name="description" content="Marathon keeps your Mac awake for exactly as long as you asked. A tiny menu bar app and a marathon command, written in Rust. Free and open source.">
+<meta name="description" content="Marathon keeps your Mac awake while your AI agents and local models work, for exactly as long as they need. A tiny menu bar app and a marathon command, written in Rust. Free and open source.">
 <meta name="theme-color" content="#c8322a">
-<meta property="og:title" content="Marathon: keep your Mac awake, for real">
-<meta property="og:description" content="One power assertion, held the whole way. Zero wakeups. A CLI that wraps your builds and agents. Free, Apache 2.0.">
+<meta property="og:title" content="Marathon: your agents run marathons, your Mac should too">
+<meta property="og:description" content="Keeps your Mac awake while your AI agents and local models work. Tiny, private, written in Rust. Free, Apache 2.0.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c8322a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='15.2' cy='4.3' r='2.1' fill='%23c8322a' stroke='none'/%3E%3Cpath d='M14.2 7.4 L11.4 13 M13.6 8.3 L10.4 9.6 L8.6 8 M13.6 8.3 L16.4 10.6 L18.6 9.4 M11.4 13 L14.6 15.4 L13.8 20.2 M11.4 13 L9.4 16.4 L5.6 17'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -39,7 +39,7 @@ nav .brand{display:flex;align-items:center;gap:10px;font-size:18px;margin-right:
 nav a{text-decoration:none;opacity:.9}
 nav a:hover{opacity:1;text-decoration:underline}
 .hero{background:linear-gradient(180deg,var(--red),var(--red2));color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 22px)}
-.hero .top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:end;margin-top:clamp(36px,6vw,72px)}
+.hero .top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;margin-top:clamp(36px,6vw,72px)}
 .hero p.lede{font-size:clamp(17px,1.6vw,20px);opacity:.95;margin-top:18px}
 .inst{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:16px 18px;color:#fff}
 .inst pre{color:#fff;line-height:1.7}
@@ -57,6 +57,24 @@ nav a:hover{opacity:1;text-decoration:underline}
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px;border-top:2px solid rgba(255,255,255,.55);padding-top:16px;font-size:14px}
 .stats .num{display:block;font-size:clamp(34px,4vw,48px);white-space:nowrap}
 @media(max-width:600px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.red{background:linear-gradient(180deg,var(--red),var(--red2));color:#fff}
+.red .fig{margin-top:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 36px}
+.grid3 .num{display:block;font-size:44px;color:var(--red);line-height:1}
+.grid3 h3{display:block;font-size:20px;margin:8px 0}
+.grid3 p{color:var(--mute)}
+.hero .inst{margin-top:22px}
+.menu{background:rgba(250,250,252,.96);color:#1d1d1f;border-radius:12px;padding:6px;box-shadow:0 12px 40px rgba(0,0,0,.28);font-size:15px;max-width:380px;margin-left:auto}
+.mrow{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px}
+.mrow .r{margin-left:auto;color:#6e6e73;font-size:13px;white-space:nowrap}
+.mrow.off{color:#8e8e93}
+.mrow.head{font-size:15px}
+.mrow.head .mic{color:#c8322a;display:inline-flex}
+.msub{font-size:12px;color:#6e6e73;padding:6px 10px 2px}
+.msep{height:1px;background:#dcdce0;margin:5px 8px}
+.dot{width:8px;height:8px;border-radius:50%;background:#c7c7cc}.dot.on{background:#30d158}
+.chk{width:8px;font-size:13px}
+.hero .note{margin-left:auto;max-width:380px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px}
 .why h3{display:flex;gap:12px;align-items:baseline}
 .why h3 .num{font-size:30px;color:var(--red);min-width:1.1em}
@@ -83,7 +101,7 @@ details p{margin:.6em 0 0;color:var(--mute)}
 .finish .row{display:flex;gap:24px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 footer{font-size:14px;color:var(--mute)}
 footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
-@media(max-width:860px){.hero .top,.split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.hero .top,.split,.grid3{grid-template-columns:minmax(0,1fr)}.menu,.hero .note{margin-left:0}}
 @media(max-width:600px){nav .hide{display:none}.grid,.nots{grid-template-columns:minmax(0,1fr)}.icons{grid-template-columns:minmax(0,1fr)}.why p{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.runner{display:none}}
 </style>
@@ -101,36 +119,40 @@ footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
     </nav>
     <div class="top">
       <div>
-        <h1>Your Mac wants a nap. Not yet.</h1>
-        <p class="lede">Marathon keeps your Mac awake for exactly as long as you asked, and not a second longer. A tiny menu bar app and a <code>marathon</code> command, written in Rust. Free, open source, no account.</p>
-      </div>
-      <div>
-        <div class="inst"><pre><span class="c"># stay up two hours</span>
-marathon on 2h
-<span class="c"># awake while this runs</span>
-marathon -- cargo build</pre></div>
+        <h1>Your agents run marathons. Your Mac should too.</h1>
+        <p class="lede">Marathon keeps your Mac awake while your AI agents and local models work, and lets it sleep the moment they are done. A tiny, private menu bar app and <code>marathon</code> command, written in Rust.</p>
+        <div class="inst"><pre><span class="c"># awake while the agent runs</span>
+marathon -- claude "fix tests"
+<span class="c"># or just: stay up two hours</span>
+marathon on 2h</pre></div>
         <div class="btns"><a class="btn w" href="https://github.com/abe238/marathon">Star on GitHub</a><a class="btn o" href="#install">Install in a minute</a></div>
       </div>
+      <div>
+        <div class="menu" role="img" aria-label="Sample menu: Marathon is on, kept awake by Claude Code and ollama">
+          <div class="mrow head"><span class="mic" id="mrun"></span><b>On: AI is working</b></div>
+          <div class="msub">Kept awake by</div>
+          <div class="mrow"><span class="dot on"></span>Claude Code<span class="r">agent running, 42m</span></div>
+          <div class="mrow"><span class="dot on"></span>ollama<span class="r">GPU busy</span></div>
+          <div class="mrow off"><span class="dot"></span>LM Studio<span class="r">idle</span></div>
+          <div class="msep"></div>
+          <div class="mrow"><span class="chk">&#10003;</span>AI-aware mode</div>
+          <div class="mrow">Turn Off</div>
+        </div>
+        <p class="note">AI-aware mode is coming in the next release: it spots agents like Claude Code, Codex, Cursor and opencode, and local models in ollama, LM Studio, llama.cpp and MLX, and stays up only while they work. Today, put <code>marathon --</code> in front of any agent. Sample menu.</p>
+      </div>
     </div>
-    <div class="track">
-      <div class="fig" id="lanes" role="img" aria-label="Over 60 seconds, Caffeine holds a power assertion for 48 seconds and wakes 6 times. Marathon holds for all 60 seconds and wakes zero times."></div>
-      <p class="note">Every keep-awake app holds a macOS power assertion. The popular Caffeine app takes an 8-second one every 10 seconds. Marathon takes one and keeps it.</p>
-      <div class="stats"><div><span class="num">0%</span>CPU while on</div><div><span class="num">0</span>idle wakeups</div><div><span class="num">2.8 MB</span>CLI helper memory</div><div><span class="num">1</span>assertion in pmset</div></div>
-      <p class="note" style="opacity:.7">Measured on an M4 Pro MacBook Pro. The menu bar app uses about 13 MB.</p>
-    </div>
+    <div class="stats"><div><span class="num">0%</span>CPU while on</div><div><span class="num">0</span>idle wakeups</div><div><span class="num">2.8 MB</span>CLI helper memory</div><div><span class="num">0</span>accounts, trackers or servers</div></div>
+    <p class="note" style="opacity:.75;margin-left:0;max-width:none">Measured on an M4 Pro MacBook Pro. The menu bar app uses about 13 MB.</p>
   </div>
 </header>
 
 <section class="band" id="why">
   <div class="in">
-    <h2>Keep awake should mean keep awake.</h2>
-    <div class="grid why">
-      <div><h3><span class="num">1</span>It actually holds on.</h3><p>One power assertion for the whole session. No 8-second leases, no 2-second gaps. Your idle timer is measured in minutes, so the gap rarely bites. Rarely isn't never, and it isn't what you asked for.</p></div>
-      <div><h3><span class="num">2</span>It does nothing, efficiently.</h3><p>No polling loop and no timer ticking every few seconds. Between "on" and the deadline, Marathon wakes up exactly zero times.</p></div>
-      <div><h3><span class="num">3</span>Timers tell real time.</h3><p>Set two hours, close the lid for three, and it ends when you open it. It does not quietly add the nap back on.</p></div>
-      <div><h3><span class="num">4</span>It can't get stuck.</h3><p>If Marathon crashes, macOS drops its hold. Your Mac will never be trapped awake by a dead app.</p></div>
-      <div><h3><span class="num">5</span>It starts itself.</h3><p>Stay awake while Xcode or your agent runs, while plugged in, while an external display is connected, or weekdays 9 to 6. Set it once and forget the icon exists.</p></div>
-      <div><h3><span class="num">6</span>It knows when to quit.</h3><p>On battery, Marathon stands down below the charge you pick. A forgotten session will not drain your Mac to zero.</p></div>
+    <h2>Three reasons to switch.</h2>
+    <div class="grid3">
+      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>Agents think for an hour. Local models pin the GPU. Your Mac should not doze off halfway through. Wrap a run with <code>marathon --</code> and it stays up exactly that long, then lets go. AI-aware mode, coming next, notices on its own.</p></div>
+      <div><h3><span class="num">2</span>It's tiny and private.</h3><p>Rust, 0% CPU and zero wakeups while on, 2.8 MB for the helper. No account, no telemetry, no network. It talks to macOS and to a socket only you can open.</p></div>
+      <div><h3><span class="num">3</span>It's honest, and it can't get stuck.</h3><p>Timers follow the real clock, so a closed lid doesn't stretch them. If Marathon ever crashes, macOS drops its hold, so your Mac is never trapped awake.</p></div>
     </div>
   </div>
 </section>
@@ -140,10 +162,10 @@ marathon -- cargo build</pre></div>
     <div>
       <h2>Wrap the long thing.</h2>
       <p>Put <code>marathon --</code> in front of any command. The Mac stays up while it runs, lets go when it ends, and hands back the exit code like nothing happened.</p>
-      <p>Builds, backups, a 40 GB download, or the AI agent that is about to think for an hour. Your agent can run it too: it is one line, and <code>status --json</code> tells it what is going on.</p>
+      <p>Agents, model downloads, builds, backups. Your agent can run it too: it is one line, and <code>status --json</code> tells it what is going on.</p>
     </div>
-    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon -s -- ./backup.sh
-<span class="c">  …backup runs, screen may sleep, Mac may not…</span>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon -s -- codex exec "migrate the tests"
+<span class="c">  …agent works, screen may sleep, Mac may not…</span>
 <span class="p">$</span> echo $?
 <span class="ok">0</span>
 <span class="p">$</span> marathon on until 6pm
@@ -156,10 +178,18 @@ until 18:00). Held by the Marathon menu bar app.</span>
   </div>
 </section>
 
+<section class="band red">
+  <div class="in">
+    <h2>It actually holds on.</h2>
+    <p>Every keep-awake app holds a macOS power assertion. The popular Caffeine app takes an 8-second one every 10 seconds, so it holds nothing about a fifth of the time and wakes up to re-take it. Marathon takes one and keeps it. Your idle timer is measured in minutes, so the gap rarely bites. Rarely isn't never.</p>
+    <div class="fig" id="lanes" role="img" aria-label="Over 60 seconds, Caffeine holds a power assertion for 48 seconds and wakes 6 times. Marathon holds for all 60 seconds and wakes zero times."></div>
+  </div>
+</section>
+
 <section class="band">
   <div class="in">
     <h2>A shoe, a runner, a stopwatch.</h2>
-    <p>Click the menu bar icon to turn it on or off. Right-click for timers, triggers, "let the screen sleep", and start at login. The app and the command share one session, so either can turn it off.</p>
+    <p>Click the menu bar icon to turn it on or off. Right-click for timers, triggers, "let the screen sleep", and start at login. The app and the command share one session, so either can turn it off. Triggers can start it for you: while certain apps run, while plugged in, with an external display, or during set hours. On battery it stands down below the charge you pick.</p>
     <div class="icons" id="icons"></div>
   </div>
 </section>
@@ -219,6 +249,7 @@ const SHOE = '<path d="M3.5 16.6 V15.2 C3.5 14.3 4.2 13.6 5.1 13.5 L8.6 13 L10.4
 const WATCH = '<circle cx="12" cy="13.6" r="7.4" opacity=".28"/><circle cx="12" cy="13.6" r="7.4" pathLength="100" stroke-dasharray="62 100" transform="rotate(-90 12 13.6)"/><path d="M10 2.8 H14 M12 2.8 V5.6 M18.3 6.3 L19.5 5.1"/><circle cx="12" cy="13.6" r="1.6" fill="currentColor" stroke="none"/>';
 const ico = (g, s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg>`;
 const icons = [[SHOE, '', 'Off', 'Your Mac sleeps like normal.'], [RUN, '', 'On', 'No finish line.'], [WATCH, '1:05', 'On, with a timer', 'Time left sits beside it.']];
+document.getElementById('mrun').innerHTML = ico(RUN, 18);
 document.getElementById('icons').innerHTML = icons.map(([g, t, b, s]) => `<div class="ic"><div class="mb">${ico(g, 30)}${t}</div><b>${b}</b><span>${s}</span></div>`).join('');
 
 const el = document.getElementById('lanes');
