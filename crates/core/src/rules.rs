@@ -1,0 +1,315 @@
+//! Triggers and schedules: when to keep the Mac awake without being asked,
+//! and when to stop to save the battery. Pure logic over a snapshot of the
+//! world, so every rule tests without a Mac.
+
+use jiff::civil::{DateTime, Time, Weekday};
+use serde::{Deserialize, Serialize};
+
+use crate::Mode;
+
+/// The user's triggers. Stored as JSON; every field is optional on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rules {
+    /// Stay awake while any of these apps runs (name or bundle id, any case).
+    pub apps: Vec<String>,
+    /// Stay awake while on the power adapter.
+    pub on_ac_power: bool,
+    /// Stay awake while an external display is connected.
+    pub external_display: bool,
+    /// Stay awake during these hours.
+    pub schedule: Option<Schedule>,
+    /// On battery, stop everything once the charge falls below this percent.
+    pub stop_below_battery: Option<u8>,
+    /// What a trigger keeps awake.
+    pub mode: Mode,
+}
+
+/// Days and hours, e.g. weekdays 09:00 to 18:00. An end at or before the
+/// start runs past midnight into the next day.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Schedule {
+    pub days: Vec<Day>,
+    pub start: Time,
+    pub end: Time,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Day {
+    Mon,
+    Tue,
+    Wed,
+    Thu,
+    Fri,
+    Sat,
+    Sun,
+}
+
+impl Day {
+    pub const ALL: [Day; 7] = [
+        Day::Mon,
+        Day::Tue,
+        Day::Wed,
+        Day::Thu,
+        Day::Fri,
+        Day::Sat,
+        Day::Sun,
+    ];
+
+    fn of(w: Weekday) -> Day {
+        Day::ALL[usize::from(w.to_monday_zero_offset().unsigned_abs())]
+    }
+
+    pub fn short(self) -> &'static str {
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][self as usize]
+    }
+}
+
+/// What the sensors report right now.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct World {
+    /// Names and bundle ids of running apps.
+    pub running_apps: Vec<String>,
+    pub on_ac_power: bool,
+    /// Battery charge in percent, or `None` without a battery.
+    pub battery: Option<u8>,
+    pub external_display: bool,
+    /// Local wall-clock time.
+    pub now: DateTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// A trigger wants the Mac awake, for this reason ("Xcode is running").
+    Hold(String),
+    /// No trigger applies.
+    Idle,
+    /// On battery below the threshold: stop everything.
+    BatteryLow(u8),
+}
+
+impl Rules {
+    pub fn evaluate(&self, w: &World) -> Verdict {
+        if let (false, Some(pct), Some(min)) = (w.on_ac_power, w.battery, self.stop_below_battery)
+            && pct < min
+        {
+            return Verdict::BatteryLow(pct);
+        }
+        if let Some(app) = self.apps.iter().find(|want| {
+            w.running_apps
+                .iter()
+                .any(|running| running.eq_ignore_ascii_case(want.trim()))
+        }) {
+            return Verdict::Hold(format!("{} is running", app.trim()));
+        }
+        if self.on_ac_power && w.on_ac_power {
+            return Verdict::Hold("on the power adapter".into());
+        }
+        if self.external_display && w.external_display {
+            return Verdict::Hold("an external display is connected".into());
+        }
+        if let Some(s) = &self.schedule
+            && s.contains(w.now)
+        {
+            return Verdict::Hold(format!("scheduled {}", s.describe()));
+        }
+        Verdict::Idle
+    }
+}
+
+impl Schedule {
+    fn overnight(&self) -> bool {
+        self.end <= self.start
+    }
+
+    /// Whether `now` falls inside the schedule.
+    pub fn contains(&self, now: DateTime) -> bool {
+        let t = now.time();
+        let today = Day::of(now.weekday());
+        let yesterday = Day::of(now.weekday().previous());
+        if self.overnight() {
+            (self.days.contains(&today) && t >= self.start)
+                || (self.days.contains(&yesterday) && t < self.end)
+        } else {
+            self.days.contains(&today) && t >= self.start && t < self.end
+        }
+    }
+
+    /// The next local time after `now` at which `contains` may change:
+    /// the next start or end time, on any day (a day not chosen just finds
+    /// nothing has changed). `None` when no day is chosen.
+    pub fn next_edge(&self, now: DateTime) -> Option<DateTime> {
+        if self.days.is_empty() {
+            return None;
+        }
+        let today = now.date();
+        let tomorrow = today.tomorrow().ok()?;
+        [today, tomorrow]
+            .into_iter()
+            .flat_map(|d| [d.to_datetime(self.start), d.to_datetime(self.end)])
+            .filter(|edge| *edge > now)
+            .min()
+    }
+
+    /// "Mon–Fri 09:00–18:00".
+    pub fn describe(&self) -> String {
+        let days = match self.days.as_slice() {
+            d if d.len() == 7 => "every day".to_string(),
+            [Day::Mon, Day::Tue, Day::Wed, Day::Thu, Day::Fri] => "Mon–Fri".to_string(),
+            [Day::Sat, Day::Sun] => "weekends".to_string(),
+            d => d.iter().map(|d| d.short()).collect::<Vec<_>>().join(", "),
+        };
+        format!(
+            "{days} {}–{}",
+            self.start.strftime("%H:%M"),
+            self.end.strftime("%H:%M")
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dt(s: &str) -> DateTime {
+        s.parse().unwrap()
+    }
+
+    fn workday() -> Schedule {
+        Schedule {
+            days: Day::ALL[..5].to_vec(),
+            start: "09:00".parse().unwrap(),
+            end: "18:00".parse().unwrap(),
+        }
+    }
+
+    fn world() -> World {
+        World {
+            now: dt("2026-12-03T12:00"), // a Thursday
+            ..World::default()
+        }
+    }
+
+    #[test]
+    fn no_rules_means_idle() {
+        assert_eq!(Rules::default().evaluate(&world()), Verdict::Idle);
+    }
+
+    #[test]
+    fn app_trigger_matches_name_or_bundle_id_any_case() {
+        let rules = Rules {
+            apps: vec!["xcode".into(), "com.apple.Keynote".into()],
+            ..Rules::default()
+        };
+        let mut w = world();
+        assert_eq!(rules.evaluate(&w), Verdict::Idle);
+        w.running_apps = vec!["Xcode".into(), "com.apple.dt.Xcode".into()];
+        assert_eq!(rules.evaluate(&w), Verdict::Hold("xcode is running".into()));
+        w.running_apps = vec!["com.apple.keynote".into()];
+        assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
+    }
+
+    #[test]
+    fn power_and_display_triggers() {
+        let rules = Rules {
+            on_ac_power: true,
+            external_display: true,
+            ..Rules::default()
+        };
+        let mut w = world();
+        assert_eq!(rules.evaluate(&w), Verdict::Idle);
+        w.external_display = true;
+        assert_eq!(
+            rules.evaluate(&w),
+            Verdict::Hold("an external display is connected".into())
+        );
+        w.on_ac_power = true;
+        assert_eq!(
+            rules.evaluate(&w),
+            Verdict::Hold("on the power adapter".into())
+        );
+    }
+
+    #[test]
+    fn battery_guard_wins_only_on_battery() {
+        let rules = Rules {
+            external_display: true,
+            stop_below_battery: Some(20),
+            ..Rules::default()
+        };
+        let mut w = World {
+            external_display: true,
+            battery: Some(15),
+            ..world()
+        };
+        assert_eq!(rules.evaluate(&w), Verdict::BatteryLow(15));
+        w.on_ac_power = true;
+        assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
+        w.on_ac_power = false;
+        w.battery = Some(20);
+        assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
+        w.battery = None;
+        assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
+    }
+
+    #[test]
+    fn schedule_hours_and_days() {
+        let s = workday();
+        assert!(s.contains(dt("2026-12-03T09:00"))); // Thu
+        assert!(s.contains(dt("2026-12-03T17:59")));
+        assert!(!s.contains(dt("2026-12-03T18:00")));
+        assert!(!s.contains(dt("2026-12-03T08:59")));
+        assert!(!s.contains(dt("2026-12-05T12:00"))); // Sat
+        assert_eq!(s.describe(), "Mon–Fri 09:00–18:00");
+    }
+
+    #[test]
+    fn overnight_schedule_belongs_to_its_start_day() {
+        let s = Schedule {
+            days: vec![Day::Fri],
+            start: "22:00".parse().unwrap(),
+            end: "06:00".parse().unwrap(),
+        };
+        assert!(s.contains(dt("2026-12-04T23:00"))); // Fri night
+        assert!(s.contains(dt("2026-12-05T05:59"))); // Sat early
+        assert!(!s.contains(dt("2026-12-05T06:00")));
+        assert!(!s.contains(dt("2026-12-03T23:00"))); // Thu night
+    }
+
+    #[test]
+    fn next_edge_finds_the_next_boundary() {
+        let s = workday();
+        assert_eq!(
+            s.next_edge(dt("2026-12-03T12:00")),
+            Some(dt("2026-12-03T18:00"))
+        );
+        assert_eq!(
+            s.next_edge(dt("2026-12-03T18:00")),
+            Some(dt("2026-12-04T09:00"))
+        );
+        let none = Schedule {
+            days: vec![],
+            ..workday()
+        };
+        assert_eq!(none.next_edge(dt("2026-12-03T12:00")), None);
+    }
+
+    #[test]
+    fn rules_json_is_forgiving() {
+        let r: Rules = serde_json::from_str(r#"{"apps":["Zoom"]}"#).unwrap();
+        assert_eq!(r.apps, vec!["Zoom"]);
+        assert_eq!(r.mode, Mode::Display);
+        let full = Rules {
+            schedule: Some(workday()),
+            stop_below_battery: Some(20),
+            ..r
+        };
+        let json = serde_json::to_string(&full).unwrap();
+        assert!(
+            json.contains(r#""days":["mon","tue","wed","thu","fri"]"#),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<Rules>(&json).unwrap(), full);
+    }
+}

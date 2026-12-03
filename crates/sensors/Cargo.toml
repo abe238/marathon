@@ -1,0 +1,16 @@
+[package]
+name = "marathon-sensors"
+description = "Power source, battery and display state for Marathon's triggers (FFI; may use `unsafe`)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

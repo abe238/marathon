@@ -22,7 +22,7 @@ rules:
     set -euo pipefail
     bad=0
     for c in crates/*/; do
-      case "$c" in crates/power/|crates/app/) continue;; esac
+      case "$c" in crates/power/|crates/sensors/|crates/app/) continue;; esac
       if grep -rnE '\bunsafe\b' "$c" --include='*.rs' | grep -v '^\s*//' | grep -vE '//.*unsafe'; then
         echo "unsafe outside crates/power: $c"; bad=1
       fi

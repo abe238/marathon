@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
 use marathon_core::protocol::{Holder, Reply, Request, Status};
-use marathon_core::{Keeper, Session, TimeZone, Timestamp, format_clock};
+use marathon_core::{Keeper, RuleHold, Session, TimeZone, Timestamp, format_clock};
 use marathon_power::Assertion;
 
 /// Called with the new status after every change, outside the engine lock.
@@ -64,6 +64,11 @@ impl Engine {
         }
     }
 
+    /// Applies the latest trigger verdict (`None`: no trigger applies).
+    pub fn set_rule(&self, rule: Option<RuleHold>) -> io::Result<Status> {
+        self.update(|k, _| k.set_rule(rule))
+    }
+
     /// Answers one IPC request.
     pub fn handle(&self, req: Request) -> Reply {
         match req {
@@ -81,6 +86,7 @@ impl Engine {
                     let mut status = self.status();
                     status.active = before.is_some();
                     status.session = before;
+                    status.paused_trigger = None;
                     Ok(status)
                 }
             },
@@ -108,20 +114,15 @@ impl Engine {
     fn update(&self, change: impl FnOnce(&mut Keeper, Timestamp) -> bool) -> io::Result<Status> {
         let now = Timestamp::now();
         let mut st = self.lock();
-        let before = st.keeper.session().cloned();
+        let before = st.keeper.clone();
         if !change(&mut st.keeper, now) {
             return Ok(self.inner.status(&st));
         }
-        // On failure the old assertion is still held: put its session back.
+        // On failure the old assertion is still held: go back to the state
+        // it was made for.
         let result = st.sync_assertion();
         if result.is_err() {
-            st.keeper.stop();
-            if let Some(old) = before {
-                st.keeper.start(old, now);
-            }
-            if st.keeper.session().is_none() {
-                st.held = None;
-            }
+            st.keeper = before;
         }
         if let Some(until) = st.keeper.session().and_then(|s| s.until) {
             self.arm_deadline(until, now);
@@ -161,22 +162,33 @@ impl State {
     /// assertion is created before the old one is dropped, so replacing a
     /// session never leaves a gap.
     fn sync_assertion(&mut self) -> io::Result<()> {
-        self.held = match self.keeper.session() {
+        self.held = match self.keeper.wanted() {
             None => None,
-            Some(s) => Some(Assertion::new(s.mode.assertion_type(), &assertion_name(s))?),
+            Some(mode) => Some(Assertion::new(
+                mode.assertion_type(),
+                &assertion_name(&self.keeper),
+            )?),
         };
         Ok(())
     }
 }
 
-/// The name shown by `pmset -g assertions`, e.g. "Marathon (cli): system
-/// awake, display may sleep, until 17:30".
-fn assertion_name(s: &Session) -> String {
-    let until = match s.until {
-        Some(u) => format!("until {}", format_clock(u, &TimeZone::system())),
-        None => "no end time".into(),
-    };
-    format!("Marathon ({}): {}, {until}", s.source, s.mode.describe())
+/// The name shown by `pmset -g assertions`, e.g. "Marathon (cli): Mac
+/// stays awake, screen may turn off, until 17:30".
+fn assertion_name(k: &Keeper) -> String {
+    let mode = k.wanted().unwrap_or_default().describe();
+    match (k.session(), k.rule()) {
+        (Some(s), rule) => {
+            let until = match s.until {
+                Some(u) => format!("until {}", format_clock(u, &TimeZone::system())),
+                None => "no end time".into(),
+            };
+            let also = rule.map_or(String::new(), |r| format!(", and while {}", r.reason));
+            format!("Marathon ({}): {mode}, {until}{also}", s.source)
+        }
+        (None, Some(r)) => format!("Marathon (trigger): {mode} while {}", r.reason),
+        (None, None) => "Marathon".into(),
+    }
 }
 
 #[cfg(test)]
@@ -278,15 +290,54 @@ mod tests {
 
     #[test]
     fn names_assertions() {
-        let s = Session {
-            mode: Mode::System,
-            started: Timestamp::now(),
-            until: None,
-            source: "cli".into(),
-        };
+        let mut k = Keeper::default();
+        let now = Timestamp::now();
+        k.start(
+            Session {
+                mode: Mode::System,
+                started: now,
+                until: None,
+                source: "cli".into(),
+            },
+            now,
+        );
         assert_eq!(
-            assertion_name(&s),
+            assertion_name(&k),
             "Marathon (cli): Mac stays awake, screen may turn off, no end time"
         );
+        k.set_rule(Some(RuleHold {
+            mode: Mode::System,
+            reason: "Xcode is running".into(),
+        }));
+        assert!(assertion_name(&k).ends_with(", and while Xcode is running"));
+        k.stop();
+        k.set_rule(Some(RuleHold {
+            mode: Mode::Display,
+            reason: "on the power adapter".into(),
+        }));
+        assert_eq!(
+            assertion_name(&k),
+            "Marathon (trigger): Mac and screen stay awake while on the power adapter"
+        );
+    }
+
+    #[test]
+    fn trigger_holds_an_assertion_and_off_pauses_it() {
+        let (e, _rx) = engine();
+        let hold = || {
+            Some(RuleHold {
+                mode: Mode::System,
+                reason: "Zoom is running".into(),
+            })
+        };
+        let s = e.set_rule(hold()).unwrap();
+        assert!(s.active);
+        assert_eq!(s.trigger.as_deref(), Some("Zoom is running"));
+        assert!(e.lock().held.is_some());
+        let s = e.handle(Request::Off).unwrap();
+        assert!(!s.active);
+        assert_eq!(s.paused_trigger.as_deref(), Some("Zoom is running"));
+        assert!(e.lock().held.is_none());
+        assert!(!e.set_rule(hold()).unwrap().active);
     }
 }
