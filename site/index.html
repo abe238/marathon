@@ -129,6 +129,8 @@ marathon -- cargo build</pre></div>
       <div><h3><span class="num">2</span>It does nothing, efficiently.</h3><p>No polling loop and no timer ticking every few seconds. Between "on" and the deadline, Marathon wakes up exactly zero times.</p></div>
       <div><h3><span class="num">3</span>Timers tell real time.</h3><p>Set two hours, close the lid for three, and it ends when you open it. It does not quietly add the nap back on.</p></div>
       <div><h3><span class="num">4</span>It can't get stuck.</h3><p>If Marathon crashes, macOS drops its hold. Your Mac will never be trapped awake by a dead app.</p></div>
+      <div><h3><span class="num">5</span>It starts itself.</h3><p>Stay awake while Xcode or your agent runs, while plugged in, while an external display is connected, or weekdays 9 to 6. Set it once and forget the icon exists.</p></div>
+      <div><h3><span class="num">6</span>It knows when to quit.</h3><p>On battery, Marathon stands down below the charge you pick. A forgotten session will not drain your Mac to zero.</p></div>
     </div>
   </div>
 </section>
@@ -145,8 +147,8 @@ marathon -- cargo build</pre></div>
 <span class="p">$</span> echo $?
 <span class="ok">0</span>
 <span class="p">$</span> marathon on until 6pm
-<span class="ok">On (Mac and screen stay awake): 3h 12m left,
-until 18:00. Held by the Marathon menu bar app.</span>
+<span class="ok">On (Mac and screen stay awake, 3h 12m left,
+until 18:00). Held by the Marathon menu bar app.</span>
 <span class="p">$</span> marathon status --json
 { "active": true, "remaining_secs": 11520, … }
 <span class="p">$</span> marathon off
@@ -157,7 +159,7 @@ until 18:00. Held by the Marathon menu bar app.</span>
 <section class="band">
   <div class="in">
     <h2>A shoe, a runner, a stopwatch.</h2>
-    <p>Click the menu bar icon to turn it on or off. Right-click for timers, "let the screen sleep", and start at login. The app and the command share one session, so either can turn it off.</p>
+    <p>Click the menu bar icon to turn it on or off. Right-click for timers, triggers, "let the screen sleep", and start at login. The app and the command share one session, so either can turn it off.</p>
     <div class="icons" id="icons"></div>
   </div>
 </section>
@@ -179,7 +181,7 @@ until 18:00. Held by the Marathon menu bar app.</span>
     <div>
       <h2>Install in about a minute.</h2>
       <p>No download yet, so you build it. You need Rust, the Xcode Command Line Tools, <code>just</code> and <code>librsvg</code>. Then three lines, and it lands in <code>~/Applications</code> with the CLI linked into <code>~/.local/bin</code>.</p>
-      <p>Prefer to check first? It is a few thousand lines of Rust. <code>unsafe</code> lives in exactly two crates, the ones that talk to macOS.</p>
+      <p>Prefer to check first? It is a few thousand lines of Rust. <code>unsafe</code> lives only in the three small crates that talk to macOS.</p>
     </div>
     <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> brew install just librsvg
 <span class="p">$</span> git clone https://github.com/abe238/marathon

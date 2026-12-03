@@ -26,6 +26,9 @@ Because "keep awake" should mean *keep awake*.
   open it. It does not quietly add the nap back on.
 - **It can't get stuck.** If Marathon crashes, macOS drops its hold automatically. Your Mac
   will never be trapped awake by a dead app.
+- **It knows when to start, and when to quit.** Stay awake while certain apps run, while
+  plugged in, while an external display is connected, or during set hours. On battery it can
+  stand down below a charge you choose, so a forgotten session never drains you to zero.
 - **It speaks terminal.** Wrap any command and Marathon keeps the Mac up only while it runs,
   then hands back the exit code like nothing happened. Great for builds, backups, long
   downloads, and AI agents that think for an hour.
@@ -33,7 +36,7 @@ Because "keep awake" should mean *keep awake*.
 ## The menu bar
 
 Click the icon to turn it on or off. Right-click (or Option/Control-click) for the rest:
-timers, "let the screen sleep", what a click does, start at login.
+timers, triggers, "let the screen sleep", what a click does, start at login.
 
 | Icon | Means |
 |---|---|
@@ -78,14 +81,15 @@ Needs macOS 14 or later on Apple Silicon.
 
 | Crate | Job |
 |---|---|
-| `crates/core` | Pure Rust: sessions, deadlines, duration parsing, the IPC protocol. Tests anywhere. |
+| `crates/core` | Pure Rust: sessions, deadlines, triggers, duration parsing, the IPC protocol. Tests anywhere. |
 | `crates/power` | The IOKit power assertion, wrapped so it is released when dropped. |
+| `crates/sensors` | Power source, battery and display state, for triggers. |
 | `crates/engine` | The running service: session, assertion, deadline timer, local socket. |
 | `crates/cli` | The `marathon` command. |
 | `crates/app` | The menu bar app (AppKit through objc2, no web view). |
 
-`unsafe` is allowed only in the two crates that talk to macOS (`power` and `app`); the rest
-forbid it. Run `just gate` before sending a change: format, clippy with warnings as errors,
+`unsafe` is allowed only in the three crates that talk to macOS (`power`, `sensors` and
+`app`); the rest forbid it. Run `just gate` before sending a change: format, clippy with warnings as errors,
 tests, the `unsafe` rule, and `cargo deny`. Design notes live in
 [docs/decisions.md](docs/decisions.md).
 
