@@ -271,7 +271,7 @@ fn serve(first: Option<&str>) -> ! {
             let _ = tx.send(());
         }),
     );
-    let server = match Server::start(engine.clone(), false) {
+    let server = match Server::start(engine.clone(), Duration::ZERO) {
         Ok(server) => server,
         // Another process started serving first: pass the request on.
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => reply_and_exit(forward(&req)),

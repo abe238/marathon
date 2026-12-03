@@ -9,6 +9,22 @@ Deadlines are wall-clock times, so a timer that runs out while the Mac
 sleeps ends on wake instead of running long. If Marathon crashes, macOS
 releases its assertion, so the Mac can never get stuck awake.
 
+## Menu bar app
+
+Click the icon to turn Marathon on or off. Right-click (or Option/Control-click)
+for the menu: keep awake for a preset time, let the screen turn off, choose what
+a click does, turn on when Marathon opens, open at login.
+
+| Icon | Meaning |
+|---|---|
+| Shoe | Off: the Mac sleeps normally |
+| Runner | On, no end time |
+| Stopwatch + `1:05` / `45m` | On with a timer; minutes left beside the icon |
+
+Install for yourself with `just install`: it builds `Marathon.app`, ad-hoc signs it,
+copies it to `~/Applications`, links the CLI to `~/.local/bin/marathon`, and keeps
+any running session across the reinstall.
+
 ## CLI
 
 ```
@@ -36,6 +52,7 @@ when the session ends. Check what is held with `pmset -g assertions`.
 | `crates/power` | The IOKit assertion RAII guard. The only crate allowed `unsafe`. |
 | `crates/engine` | The running service: session + assertion + deadline thread + socket server. |
 | `crates/cli` | The `marathon` command. |
+| `crates/app` | The menu bar app (AppKit through objc2). |
 
 ## Building
 

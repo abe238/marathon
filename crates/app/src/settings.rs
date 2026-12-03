@@ -77,9 +77,11 @@ fn login_service() -> Retained<SMAppService> {
     unsafe { SMAppService::mainAppService() }
 }
 
+/// On, or waiting for the user to approve it in System Settings.
 pub fn open_at_login() -> bool {
     // SAFETY: a plain getter.
-    unsafe { login_service().status() == SMAppServiceStatus::Enabled }
+    let status = unsafe { login_service().status() };
+    status == SMAppServiceStatus::Enabled || status == SMAppServiceStatus::RequiresApproval
 }
 
 /// Turns the login item on or off. If macOS wants the user to approve it,
@@ -88,7 +90,7 @@ pub fn flip_open_at_login() {
     let service = login_service();
     // SAFETY: plain calls on the main app service.
     let result = unsafe {
-        if service.status() == SMAppServiceStatus::Enabled {
+        if open_at_login() {
             service.unregisterAndReturnError()
         } else {
             service.registerAndReturnError()

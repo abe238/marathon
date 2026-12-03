@@ -4,7 +4,7 @@
 
 mod settings;
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::io;
 use std::time::Duration;
 
@@ -38,6 +38,8 @@ struct Ivars {
     icons: Icons,
     /// Bumped on every refresh so stale countdown ticks do nothing.
     tick: Cell<u64>,
+    /// Why the last attempt to turn on failed, shown until the next change.
+    error: RefCell<Option<String>>,
 }
 
 define_class!(
@@ -153,6 +155,7 @@ impl Controller {
             item,
             icons,
             tick: Cell::new(0),
+            error: RefCell::new(None),
         });
         // SAFETY: NSObject's init has this signature.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -184,6 +187,7 @@ impl Controller {
     }
 
     fn toggle(&self) {
+        self.ivars().error.take();
         if self.engine().status().active {
             self.engine().stop();
         } else {
@@ -206,9 +210,9 @@ impl Controller {
             until,
             source: "menu".into(),
         };
-        if let Err(e) = self.engine().handle(req) {
-            eprintln!("Marathon: can't keep the Mac awake: {e}");
-        }
+        let error = self.engine().handle(req).err();
+        *self.ivars().error.borrow_mut() = error.map(|e| format!("Couldn't turn on: {e}"));
+        self.refresh();
     }
 
     /// Updates the icon, countdown and tooltip, and schedules the next
@@ -221,23 +225,23 @@ impl Controller {
             return;
         };
         let icons = &self.ivars().icons;
-        let (icon, label) = match (&status.session, status.remaining_secs) {
+        let remaining = status
+            .session
+            .as_ref()
+            .and_then(|s| s.remaining(Timestamp::now()));
+        let (icon, label) = match (&status.session, remaining) {
             (None, _) => (&icons.off, String::new()),
             (Some(_), None) => (&icons.on, String::new()),
-            (Some(_), Some(secs)) => (&icons.timed, countdown(secs)),
+            (Some(_), Some(left)) => (&icons.timed, countdown(left)),
         };
         button.setImage(icon.as_deref());
         button.setTitle(&NSString::from_str(&label));
-        button.setToolTip(Some(&NSString::from_str(&describe(&status))));
+        button.setToolTip(Some(&NSString::from_str(&self.headline(&status))));
 
-        if let Some(secs) = status.remaining_secs {
-            // The label shows whole minutes rounded up; it changes when
-            // the remaining seconds cross the next multiple of 60.
-            let wait = match secs % 60 {
-                0 => 60,
-                r => r,
-            };
-            let nanos = i64::try_from(wait).unwrap_or(60) * 1_000_000_000 + 50_000_000;
+        if let Some(left) = remaining {
+            // Redraw just after the shown (rounded-up) minute changes.
+            let wait = next_minute_change(left) + Duration::from_millis(50);
+            let nanos = i64::try_from(wait.as_nanos()).unwrap_or(i64::MAX);
             refresh_on_main(Some(tick), Some(DispatchTime::WALLTIME_NOW.time(nanos)));
         }
     }
@@ -260,7 +264,7 @@ impl Controller {
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
 
-        let headline = self.item(&describe(&status), None);
+        let headline = self.item(&self.headline(&status), None);
         headline.setEnabled(false);
         menu.addItem(&headline);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -301,6 +305,18 @@ impl Controller {
         quit.setKeyEquivalent(ns_string!("q"));
         menu.addItem(&quit);
         menu
+    }
+
+    /// The first line of the menu and the tooltip: the last error, if any,
+    /// else what Marathon is doing.
+    fn headline(&self, status: &Status) -> String {
+        if let Some(e) = self.ivars().error.borrow().as_ref() {
+            return e.clone();
+        }
+        match (&status.session, status.time_left(&TimeZone::system())) {
+            (Some(s), Some(when)) => format!("{}: {when}", s.mode.describe()),
+            _ => "Marathon is off: your Mac sleeps normally".into(),
+        }
     }
 
     /// A menu item that sends `action` to this controller.
@@ -360,8 +376,8 @@ fn symbol(names: &[&str], description: &str) -> Option<Retained<NSImage>> {
 
 /// Menu bar countdown: `1:05` for an hour or more, else `45m`; minutes
 /// rounded up so it never shows 0 while time is left.
-fn countdown(secs: u64) -> String {
-    let minutes = secs.div_ceil(60);
+fn countdown(left: Duration) -> String {
+    let minutes = shown_minutes(left);
     if minutes >= 60 {
         format!(" {}:{:02}", minutes / 60, minutes % 60)
     } else {
@@ -369,11 +385,14 @@ fn countdown(secs: u64) -> String {
     }
 }
 
-fn describe(status: &Status) -> String {
-    match (&status.session, status.time_left(&TimeZone::system())) {
-        (Some(s), Some(when)) => format!("{}: {when}", s.mode.describe()),
-        _ => "Marathon is off: your Mac sleeps normally".into(),
-    }
+fn shown_minutes(left: Duration) -> u64 {
+    left.as_millis().div_ceil(60_000) as u64
+}
+
+/// How long until `shown_minutes` drops by one.
+fn next_minute_change(left: Duration) -> Duration {
+    let next = Duration::from_secs(shown_minutes(left).saturating_sub(1) * 60);
+    left.saturating_sub(next)
 }
 
 fn main() {
@@ -404,10 +423,19 @@ mod tests {
 
     #[test]
     fn countdown_rounds_up() {
-        assert_eq!(countdown(1), " 1m");
-        assert_eq!(countdown(60), " 1m");
-        assert_eq!(countdown(61), " 2m");
-        assert_eq!(countdown(3599), " 1:00");
-        assert_eq!(countdown(3900), " 1:05");
+        let s = Duration::from_secs;
+        assert_eq!(countdown(s(1)), " 1m");
+        assert_eq!(countdown(s(60)), " 1m");
+        assert_eq!(countdown(Duration::from_millis(60_500)), " 2m");
+        assert_eq!(countdown(s(3599)), " 1:00");
+        assert_eq!(countdown(s(3900)), " 1:05");
+    }
+
+    #[test]
+    fn ticks_when_the_shown_minute_changes() {
+        let ms = Duration::from_millis;
+        assert_eq!(next_minute_change(ms(120_900)), ms(900));
+        assert_eq!(next_minute_change(ms(120_000)), ms(60_000));
+        assert_eq!(next_minute_change(ms(30_000)), ms(30_000));
     }
 }

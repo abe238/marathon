@@ -68,8 +68,21 @@ bundle: build
 install: bundle
     #!/usr/bin/env bash
     set -euo pipefail
+    # Keep a running session across the reinstall: hand it to a CLI helper,
+    # which the new app takes over when it starts.
+    resume=()
+    if [ -x ~/.local/bin/marathon ]; then
+      resume=($(~/.local/bin/marathon status --json | python3 -c '
+    import json, sys
+    s = json.load(sys.stdin)
+    if s["active"]:
+        left = s["remaining_secs"]
+        print("on", f"{left}s" if left else "forever", *(["-s"] if s["session"]["mode"] == "system" else []))
+    ' || true))
+    fi
     osascript -e 'quit app id "com.github.abe238.marathon"' 2>/dev/null || true
     pkill -x Marathon 2>/dev/null || true
+    if [ ${#resume[@]} -gt 0 ]; then "{{app}}/Contents/Helpers/marathon" "${resume[@]}"; fi
     mkdir -p ~/Applications
     rm -rf ~/Applications/Marathon.app
     cp -R "{{app}}" ~/Applications/Marathon.app

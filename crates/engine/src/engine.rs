@@ -69,6 +69,21 @@ impl Engine {
         match req {
             Request::Status => Ok(self.status()),
             Request::Off => Ok(self.stop()),
+            Request::Release => match self.inner.holder {
+                Holder::App => Err("Marathon is already running".into()),
+                Holder::Cli => {
+                    // Under the lock, so no request can slip in between.
+                    let mut before = None;
+                    let _ = self.update(|k, _| {
+                        before = k.session().cloned();
+                        k.stop()
+                    });
+                    let mut status = self.status();
+                    status.active = before.is_some();
+                    status.session = before;
+                    Ok(status)
+                }
+            },
             Request::On {
                 mode,
                 until,
@@ -240,6 +255,25 @@ mod tests {
         let second = e.lock().held.as_ref().unwrap().id();
         assert_ne!(first, second);
         assert_eq!(e.status().session.unwrap().mode, Mode::System);
+    }
+
+    #[test]
+    fn release_hands_back_the_session_and_stops() {
+        let (e, _rx) = engine();
+        e.handle(on(Mode::System, None)).unwrap();
+        let released = e.handle(Request::Release).unwrap();
+        assert!(released.active);
+        assert_eq!(released.session.unwrap().mode, Mode::System);
+        assert!(!e.status().active);
+        assert!(e.lock().held.is_none());
+    }
+
+    #[test]
+    fn app_refuses_release() {
+        let e = Engine::new(Holder::App, Box::new(|_| {}));
+        e.handle(on(Mode::System, None)).unwrap();
+        assert!(e.handle(Request::Release).is_err());
+        assert!(e.status().active);
     }
 
     #[test]
