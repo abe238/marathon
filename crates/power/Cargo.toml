@@ -4,6 +4,7 @@ description = "IOKit power assertion guard; the only Marathon crate allowed `uns
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]

@@ -5,7 +5,8 @@ members = ["crates/core", "crates/power", "crates/engine", "crates/cli", "crates
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "Apache-2.0"
+repository = "https://github.com/abe238/marathon"
 rust-version = "1.89"
 
 [workspace.dependencies]
