@@ -25,11 +25,11 @@ pub enum Holder {
     Cli,
 }
 
-/// What is keeping the Mac awake. `session`'s fields appear inline in JSON.
+/// What is keeping the Mac awake. Every key is always present in JSON
+/// (`null` when unknown), so scripts can rely on the shape.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub active: bool,
-    #[serde(flatten)]
     pub session: Option<Session>,
     pub remaining_secs: Option<u64>,
     /// Who serves, or `None` when nothing is running.
@@ -122,7 +122,7 @@ mod tests {
         );
         let st = Status::of(&k, now, Holder::Cli);
         let line = to_line(&st);
-        assert!(line.contains("\"mode\":\"system\""), "{line}");
+        assert!(line.contains("\"session\":{\"mode\":\"system\""), "{line}");
         assert_eq!(st.remaining_secs, Some(3600));
         assert_eq!(from_line::<Status>(&line).unwrap(), st);
     }

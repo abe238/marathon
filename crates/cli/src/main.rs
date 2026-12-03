@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use marathon_core::protocol::{Holder, Reply, Request, Status, from_line, to_line};
 use marathon_core::{Mode, TimeZone, Timestamp, Until, format_clock, format_remaining};
@@ -17,24 +17,97 @@ use marathon_engine::ipc::{self, Server};
 use marathon_power::Assertion;
 
 const HELP: &str = "\
-marathon: keep your Mac awake
+marathon: keep your Mac awake.
 
-USAGE:
-  marathon on [DURATION] [-s]   Stay awake, for DURATION if given
-  marathon off                  Let the Mac sleep normally again
-  marathon toggle [DURATION]    On if off, off if on
-  marathon status [--json]      Show what is keeping the Mac awake
-  marathon [-s] -- COMMAND...   Stay awake while COMMAND runs
+COMMANDS
+  marathon on [FOR]       Keep the Mac awake. With FOR, it stops by itself after
+                          that long or at that time. Without FOR, it stays on
+                          until you run `marathon off`.
+  marathon off            Stop keeping the Mac awake; it sleeps normally again.
+  marathon toggle [FOR]   Flip it: turn on if it is off, off if it is on.
+                          Handy for a single keyboard shortcut.
+  marathon status         Say whether Marathon is on, how long is left, and
+                          what holds it. Add --json for scripts.
+  marathon -- COMMAND     Keep the Mac awake only while COMMAND runs.
 
-DURATION:
-  2h, 45m, 1h30m, 90 (minutes), 30s, 17:30, until 5:30pm, forever
+FOR (how long)
+  45m, 2h, 1h30m, 30s, 90       a length of time (a bare number is minutes)
+  17:30, 5:30pm, until 6pm      a clock time (tomorrow if already past today)
+  forever                       no end time (same as leaving FOR out)
 
-OPTIONS:
-  -s, --system    Keep only the system awake; the display may sleep
-  -d, --display   Keep the display on too (the default)
-  -h, --help      Show this help
-  -V, --version   Show the version
+OPTIONS
+  -s, --display-sleep-ok   Let the screen turn off as usual and only stop the
+                           Mac itself from sleeping. Good for downloads and
+                           builds. Without it, the screen stays on too.
+      --json               With status: print JSON instead of a sentence.
+  -h, --help               Show this help, or `marathon help on` for one command.
+  -V, --version            Show the version.
+
+EXAMPLES
+  marathon on                    awake until you run `marathon off`
+  marathon on 2h                 awake for 2 hours
+  marathon on until 6pm          awake until 6 PM
+  marathon on 2h -s              2 hours, and the screen may turn off
+  marathon -s -- ./backup.sh     awake while the backup runs
+  marathon off
 ";
+
+/// Help for one command, for `marathon help CMD` and `marathon CMD --help`.
+fn command_help(cmd: &str) -> Option<&'static str> {
+    Some(match cmd {
+        "on" | "start" => {
+            "\
+marathon on [FOR] [-s]
+
+Keep the Mac awake. Without FOR it stays on until `marathon off`. With FOR it
+stops by itself: FOR is a length (45m, 2h, 1h30m, 90 for minutes) or a clock
+time (17:30, 5:30pm, until 6pm). Running `on` again replaces the current
+session. With -s / --display-sleep-ok the screen may turn off as usual; only
+the Mac itself is kept from sleeping.
+
+  marathon on 2h
+  marathon on until 6pm -s
+"
+        }
+        "off" | "stop" => {
+            "\
+marathon off
+
+Stop keeping the Mac awake. It sleeps normally again. Does nothing if
+Marathon is already off.
+"
+        }
+        "toggle" => {
+            "\
+marathon toggle [FOR] [-s]
+
+If Marathon is on, turn it off. If it is off, turn it on (for FOR, if given).
+One command for both, so it fits a single keyboard shortcut.
+"
+        }
+        "status" => {
+            "\
+marathon status [--json]
+
+Say whether Marathon is on, what it keeps awake, how long is left, and which
+process holds it (the menu bar app or a background helper). With --json,
+print the same as JSON for scripts. Running plain `marathon` does the same.
+"
+        }
+        "--" | "run" => {
+            "\
+marathon [-s] -- COMMAND [ARGS...]
+
+Keep the Mac awake while COMMAND runs, then stop. Marathon exits with
+COMMAND's exit code, and if Marathon is killed the Mac can sleep again.
+
+  marathon -- cargo build
+  marathon -s -- rsync -a ~/Photos /Volumes/Backup
+"
+        }
+        _ => return None,
+    })
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -54,16 +127,13 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
     };
     let mut mode = Mode::Display;
     let mut json = false;
+    let mut help = false;
     let mut words = Vec::new();
     for a in &args {
         match a.as_str() {
-            "-s" | "--system" => mode = Mode::System,
-            "-d" | "--display" => mode = Mode::Display,
+            "-s" | "--display-sleep-ok" => mode = Mode::System,
             "--json" => json = true,
-            "-h" | "--help" | "help" => {
-                print!("{HELP}");
-                return Ok(ExitCode::SUCCESS);
-            }
+            "-h" | "--help" => help = true,
             "-V" | "--version" => {
                 println!("marathon {}", env!("CARGO_PKG_VERSION"));
                 return Ok(ExitCode::SUCCESS);
@@ -72,6 +142,16 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             s if s.starts_with('-') => return Err(format!("unknown option {s}; see --help")),
             _ => words.push(a.as_str()),
         }
+    }
+    if help || words.first() == Some(&"help") {
+        let topic = match words.as_slice() {
+            ["help", cmd, ..] => Some(*cmd),
+            [cmd, ..] if *cmd != "help" => Some(*cmd),
+            _ if command.is_some() => Some("--"),
+            _ => None,
+        };
+        print!("{}", topic.and_then(command_help).unwrap_or(HELP));
+        return Ok(ExitCode::SUCCESS);
     }
     if let Some(command) = command {
         if !words.is_empty() {
@@ -194,9 +274,7 @@ fn serve(first: Option<&str>) -> ! {
     let server = match Server::start(engine.clone(), false) {
         Ok(server) => server,
         // Another process started serving first: pass the request on.
-        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-            reply_and_exit(ipc::request(&req).unwrap_or_else(|e| Err(e.to_string())))
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => reply_and_exit(forward(&req)),
         Err(e) => reply_and_exit(Err(format!("can't serve: {e}"))),
     };
     print!("{}", to_line(&engine.handle(req)));
@@ -208,6 +286,21 @@ fn serve(first: Option<&str>) -> ! {
             }
         });
         let _ = rx.recv();
+    }
+}
+
+/// Sends `req` to the process that won the race to serve, waiting briefly
+/// for it to finish binding its socket.
+fn forward(req: &Request) -> Reply {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match ipc::request(req) {
+            Err(e) if ipc::is_no_server(&e) && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            Err(e) => return Err(format!("can't reach the Marathon service: {e}")),
+            Ok(reply) => return reply,
+        }
     }
 }
 
@@ -238,7 +331,11 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 
 fn describe(s: &Status) -> String {
     let Some(session) = &s.session else {
-        return "Off: your Mac sleeps normally.".into();
+        return if s.active {
+            "On, but this marathon can't read the details; is the app a different version?".into()
+        } else {
+            "Off: your Mac sleeps normally.".into()
+        };
     };
     let when = match (s.remaining_secs, session.until) {
         (Some(secs), Some(until)) => format!(
@@ -249,8 +346,8 @@ fn describe(s: &Status) -> String {
         _ => "no end time".into(),
     };
     let by = match (s.holder, s.pid) {
-        (Some(Holder::App), _) => "the Marathon app".into(),
-        (_, Some(pid)) => format!("background holder, pid {pid}"),
+        (Some(Holder::App), _) => "the Marathon menu bar app".into(),
+        (_, Some(pid)) => format!("a background helper (pid {pid})"),
         _ => "an unknown process".into(),
     };
     format!("On ({}): {when}. Held by {by}.", session.mode.describe())

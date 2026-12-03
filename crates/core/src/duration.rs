@@ -78,8 +78,15 @@ impl Until {
     }
 }
 
+/// Ten years: longer than anyone means, and keeps deadlines meaningful.
+const MAX_SECS: f64 = 315_360_000.0;
+
 fn positive(d: Duration, input: &str) -> Result<Until, ParseError> {
-    if d.is_zero() {
+    if d.as_secs_f64() > MAX_SECS {
+        Err(ParseError(format!(
+            "{input:?} is too long; the most is 10 years"
+        )))
+    } else if d.is_zero() {
         Err(ParseError(format!(
             "{input:?} is zero; give a length above zero"
         )))
@@ -114,8 +121,7 @@ fn parse_units(s: &str) -> Option<Duration> {
         total += n * secs;
         rest = rest[unit_len..].trim_start();
     }
-    // Ten years is plenty, and keeps the conversion below finite.
-    (total.is_finite() && total <= 315_360_000.0).then(|| Duration::from_secs_f64(total))
+    (total.is_finite() && total <= MAX_SECS).then(|| Duration::from_secs_f64(total))
 }
 
 /// `17:30`, `5:30pm`, `5pm`, `5 pm`, `12am`.

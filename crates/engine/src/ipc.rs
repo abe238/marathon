@@ -7,7 +7,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ use crate::Engine;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_LINE: u64 = 64 * 1024;
+const STACK: usize = 256 * 1024;
 
 /// `~/Library/Application Support/Marathon`, or `$MARATHON_DIR` if set
 /// (used by tests).
@@ -37,7 +38,11 @@ pub fn request(req: &Request) -> io::Result<Reply> {
     let stream = UnixStream::connect(socket_path())?;
     set_timeouts(&stream)?;
     (&stream).write_all(to_line(req).as_bytes())?;
-    from_line(&read_line(&stream)?).map_err(io::Error::other)
+    let line = read_line(&stream)?;
+    if line.is_empty() {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    from_line(&line).map_err(io::Error::other)
 }
 
 fn set_timeouts(stream: &UnixStream) -> io::Result<()> {
@@ -52,18 +57,23 @@ fn read_line(stream: &UnixStream) -> io::Result<String> {
     Ok(line)
 }
 
-/// True when `err` from [`request`] means no server is running.
+/// True when `err` from [`request`] means no server is running, including
+/// one that hung up because it was exiting.
 pub fn is_no_server(err: &io::Error) -> bool {
     matches!(
         err.kind(),
-        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+        io::ErrorKind::NotFound
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::UnexpectedEof
     )
 }
 
 /// The running socket server. Dropping it does not stop it; it lives as
 /// long as the process.
 pub struct Server {
-    busy: Arc<Mutex<()>>,
+    /// Read-held while a request is answered; `quiesce` takes it for writing.
+    busy: Arc<RwLock<()>>,
     _lock: File,
 }
 
@@ -95,16 +105,28 @@ impl Server {
             _ => {}
         }
         let listener = UnixListener::bind(&path)?;
-        let busy = Arc::new(Mutex::new(()));
+        let busy = Arc::new(RwLock::new(()));
         let b = busy.clone();
         thread::Builder::new()
             .name("marathon-ipc".into())
-            .stack_size(256 * 1024)
+            .stack_size(STACK)
             .spawn(move || {
-                for stream in listener.incoming().flatten() {
-                    let _guard = b.lock().unwrap_or_else(|e| e.into_inner());
-                    // A client that hangs up early is not our problem.
-                    let _ = answer(&engine, stream);
+                for stream in listener.incoming() {
+                    let Ok(stream) = stream else {
+                        // e.g. out of file descriptors: back off, don't spin.
+                        thread::sleep(Duration::from_millis(100));
+                        continue;
+                    };
+                    // One thread per client, so a stalled client delays no one.
+                    let (engine, b) = (engine.clone(), b.clone());
+                    let _ = thread::Builder::new()
+                        .name("marathon-client".into())
+                        .stack_size(STACK)
+                        .spawn(move || {
+                            let _guard = b.read().unwrap_or_else(|e| e.into_inner());
+                            // A client that hangs up early is not our problem.
+                            let _ = answer(&engine, stream);
+                        });
                 }
             })?;
         Ok(Server { busy, _lock: lock })
@@ -113,7 +135,7 @@ impl Server {
     /// Runs `f` while no request is being answered, so a reply already
     /// being written is never cut off by `f` exiting the process.
     pub fn quiesce<R>(&self, f: impl FnOnce() -> R) -> R {
-        let _guard = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = self.busy.write().unwrap_or_else(|e| e.into_inner());
         f()
     }
 }

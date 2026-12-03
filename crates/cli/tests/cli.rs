@@ -81,7 +81,7 @@ fn on_status_off_with_background_holder() {
     assert!(out.status.success(), "{out:?}");
     let s = env.status();
     assert_eq!(s["active"], true);
-    assert_eq!(s["mode"], "system");
+    assert_eq!(s["session"]["mode"], "system");
     assert_eq!(s["holder"], "cli");
     let pid = s["pid"].as_u64().unwrap();
     let held = assertions_of(pid);
@@ -89,7 +89,7 @@ fn on_status_off_with_background_holder() {
     assert!(held.contains("Marathon (cli)"), "{held}");
 
     // Switching mode replaces the assertion in the same holder.
-    env.run(&["on", "--display"]);
+    env.run(&["on"]);
     let held = assertions_of(pid);
     assert!(held.contains("PreventUserIdleDisplaySleep"), "{held}");
     assert!(!held.contains("PreventUserIdleSystemSleep"), "{held}");
@@ -135,9 +135,57 @@ fn command_mode_holds_while_running_and_forwards_exit_code() {
     assert_eq!(out.status.code(), Some(7));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
-        text.contains("Marathon (command): system awake, display may sleep while `sh -c"),
+        text.contains("Marathon (command): Mac stays awake, screen may turn off while `sh -c"),
         "{text}"
     );
+}
+
+#[test]
+fn concurrent_on_all_succeed_with_one_holder() {
+    let env = Env::new("race");
+    let children: Vec<_> = (0..6)
+        .map(|_| {
+            Command::new(env!("CARGO_BIN_EXE_marathon"))
+                .args(["on", "-s", "30s"])
+                .env("MARATHON_DIR", &env.dir)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for c in children {
+        let out = c.wait_with_output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+    }
+    let pid = env.status()["pid"].as_u64().unwrap();
+    assert_eq!(assertions_of(pid).lines().count(), 1);
+}
+
+#[test]
+fn help_explains_each_command() {
+    let env = Env::new("help");
+    let all = String::from_utf8(env.run(&["--help"]).stdout).unwrap();
+    for word in [
+        "toggle",
+        "--display-sleep-ok",
+        "until 6pm",
+        "marathon -- COMMAND",
+    ] {
+        assert!(all.contains(word), "{word} missing from help");
+    }
+    for (args, expect) in [
+        (&["help", "toggle"][..], "If Marathon is on, turn it off"),
+        (&["on", "--help"], "marathon on [FOR] [-s]"),
+        (&["--help", "--", "x"], "COMMAND's exit code"),
+    ] {
+        let out = env.run(args);
+        assert!(out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(expect),
+            "{args:?}"
+        );
+    }
 }
 
 #[test]

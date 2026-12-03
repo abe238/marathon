@@ -53,9 +53,15 @@ impl Engine {
             .unwrap_or_else(|_| self.status())
     }
 
-    /// Ends the session if its deadline has passed.
-    fn expire(&self) {
+    /// Timer callback for the deadline `until`: ends the session if it is
+    /// due. If the timer fired a little early (timer leeway, or the clock was
+    /// set back), it is armed again. Timers of replaced sessions do nothing.
+    fn expire(&self, until: Timestamp) {
         let _ = self.update(|k, now| k.tick(now));
+        let st = self.lock();
+        if st.keeper.session().and_then(|s| s.until) == Some(until) {
+            self.arm_deadline(until, Timestamp::now());
+        }
     }
 
     /// Answers one IPC request.
@@ -87,13 +93,20 @@ impl Engine {
     fn update(&self, change: impl FnOnce(&mut Keeper, Timestamp) -> bool) -> io::Result<Status> {
         let now = Timestamp::now();
         let mut st = self.lock();
+        let before = st.keeper.session().cloned();
         if !change(&mut st.keeper, now) {
             return Ok(self.inner.status(&st));
         }
+        // On failure the old assertion is still held: put its session back.
         let result = st.sync_assertion();
         if result.is_err() {
             st.keeper.stop();
-            st.held = None;
+            if let Some(old) = before {
+                st.keeper.start(old, now);
+            }
+            if st.keeper.session().is_none() {
+                st.held = None;
+            }
         }
         if let Some(until) = st.keeper.session().and_then(|s| s.until) {
             self.arm_deadline(until, now);
@@ -118,7 +131,7 @@ impl Engine {
             DispatchQoS::Utility,
         ));
         let engine = self.clone();
-        let _ = queue.after(when, move || engine.expire());
+        let _ = queue.after(when, move || engine.expire(until));
     }
 }
 
@@ -239,7 +252,7 @@ mod tests {
         };
         assert_eq!(
             assertion_name(&s),
-            "Marathon (cli): system awake, display may sleep, no end time"
+            "Marathon (cli): Mac stays awake, screen may turn off, no end time"
         );
     }
 }

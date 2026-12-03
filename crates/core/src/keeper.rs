@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Keep the display on, which also keeps the system awake.
+    /// Keep the screen on, which also keeps the Mac awake.
     #[default]
     Display,
-    /// Keep the system awake but let the display sleep.
+    /// Keep the Mac awake but let the screen turn off (`-s`).
     System,
 }
 
@@ -22,8 +22,8 @@ impl Mode {
     /// Plain words for what this mode keeps awake.
     pub fn describe(self) -> &'static str {
         match self {
-            Mode::Display => "display and system awake",
-            Mode::System => "system awake, display may sleep",
+            Mode::Display => "Mac and screen stay awake",
+            Mode::System => "Mac stays awake, screen may turn off",
         }
     }
 
@@ -71,10 +71,10 @@ impl Keeper {
     }
 
     /// Starts or replaces the session. A session already expired at `now`
-    /// is ignored.
+    /// is ignored and leaves the current one running.
     pub fn start(&mut self, session: Session, now: Timestamp) -> bool {
         if session.is_expired(now) {
-            return self.stop();
+            return false;
         }
         let changed = self.session.as_ref() != Some(&session);
         self.session = Some(session);
@@ -152,6 +152,15 @@ mod tests {
         // The Mac slept from 10:30 to 14:00; the first check after waking ends it.
         assert!(k.tick(ts("2026-12-03T14:00:00Z")));
         assert_eq!(k.session(), None);
+    }
+
+    #[test]
+    fn expired_request_leaves_current_session() {
+        let now = ts("2026-12-03T10:00:00Z");
+        let mut k = Keeper::default();
+        k.start(session(None), now);
+        assert!(!k.start(session(Some("2026-12-03T09:00:00Z")), now));
+        assert_eq!(k.session(), Some(&session(None)));
     }
 
     #[test]

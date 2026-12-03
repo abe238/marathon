@@ -12,17 +12,20 @@ releases its assertion, so the Mac can never get stuck awake.
 ## CLI
 
 ```
-marathon on               # stay awake, no end time
-marathon on 2h            # or 45m, 1h30m, 90 (minutes), 17:30, until 5:30pm
-marathon on -s 2h         # keep the system awake but let the display sleep
-marathon off
-marathon toggle
-marathon status [--json]
-marathon -- cargo build   # stay awake while a command runs; exit code passes through
+marathon on                    # keep the Mac awake until `marathon off`
+marathon on 2h                 # ...for 2 hours (also 45m, 1h30m, 90 = minutes)
+marathon on until 6pm          # ...until a clock time (also 17:30, 5:30pm)
+marathon on 2h -s              # -s / --display-sleep-ok: the screen may turn off,
+                               #   only the Mac itself is kept from sleeping
+marathon off                   # stop; the Mac sleeps normally again
+marathon toggle                # on if off, off if on (one shortcut for both)
+marathon status [--json]       # is it on, how long is left, what holds it
+marathon -- cargo build        # awake only while a command runs; keeps its exit code
+marathon help on               # help for one command
 ```
 
-`on`/`off` talk to the menu bar app over a local socket when it is running.
-Otherwise `marathon` starts a tiny background holder that exits on its own
+`on` and `off` talk to the menu bar app over a local socket when it is running.
+Otherwise `marathon` starts a tiny background helper that exits on its own
 when the session ends. Check what is held with `pmset -g assertions`.
 
 ## Layout
