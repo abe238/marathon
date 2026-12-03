@@ -11,4 +11,4 @@ pub mod rules;
 
 pub use duration::{ParseError, Until, format_clock, format_remaining, format_time};
 pub use jiff::{Timestamp, tz::TimeZone};
-pub use keeper::{Keeper, Mode, RuleHold, Session};
+pub use keeper::{Keeper, Mode, RuleHold, Session, Snapshot};

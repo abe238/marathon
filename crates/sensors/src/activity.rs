@@ -51,6 +51,8 @@ struct Timebase {
 }
 
 unsafe extern "C" {
+    fn mach_host_self() -> u32;
+    fn host_statistics(host: u32, flavor: c_int, info: *mut u32, count: *mut u32) -> c_int;
     fn proc_listallpids(buffer: *mut c_void, size: c_int) -> c_int;
     fn proc_pidinfo(pid: c_int, flavor: c_int, arg: u64, buffer: *mut c_void, size: c_int)
     -> c_int;
@@ -147,6 +149,31 @@ fn args(pid: u32) -> Vec<String> {
         .take(argc.min(6))
         .map(|a| String::from_utf8_lossy(a).into_owned())
         .collect()
+}
+
+/// The whole Mac's CPU ticks so far (all cores), from the kernel's load
+/// counters: user, system, idle and nice.
+pub fn cpu_ticks() -> Option<ai::CpuTicks> {
+    const HOST_CPU_LOAD_INFO: c_int = 3;
+    let mut ticks = [0u32; 4];
+    let mut count = 4u32;
+    // SAFETY: `ticks` holds `count` integers, as the flavor needs.
+    let err = unsafe {
+        host_statistics(
+            mach_host_self(),
+            HOST_CPU_LOAD_INFO,
+            ticks.as_mut_ptr(),
+            &mut count,
+        )
+    };
+    if err != 0 {
+        return None;
+    }
+    let [user, system, idle, nice] = ticks.map(u64::from);
+    Some(ai::CpuTicks {
+        busy: user + system + nice,
+        total: user + system + idle + nice,
+    })
 }
 
 /// A clock for AI-aware mode's grace period that keeps counting while
@@ -315,6 +342,8 @@ mod tests {
             "{used:?}"
         );
         assert!(now() > Duration::ZERO);
+        let t = cpu_ticks().expect("CPU ticks");
+        assert!(t.busy > 0 && t.total > t.busy);
     }
 
     #[test]

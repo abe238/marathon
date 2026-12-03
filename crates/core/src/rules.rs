@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::format_time;
 
 /// The user's triggers. Stored as JSON; every field is optional on disk.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
     /// Stay awake while any of these apps runs (name or bundle id, any case).
@@ -23,6 +23,20 @@ pub struct Rules {
     pub stop_below_battery: Option<u8>,
     /// Stay awake while AI agents or local models are working.
     pub ai_aware: bool,
+    /// Minutes AI tools and the Mac must stay quiet before it may sleep.
+    #[serde(default = "default_ai_quiet_minutes")]
+    pub ai_quiet_minutes: u32,
+    /// The Mac's CPU use, in percent of all cores, that counts as quiet.
+    #[serde(default = "default_ai_quiet_cpu_percent")]
+    pub ai_quiet_cpu_percent: u8,
+}
+
+fn default_ai_quiet_minutes() -> u32 {
+    15
+}
+
+fn default_ai_quiet_cpu_percent() -> u8 {
+    10
 }
 
 /// Days and hours, e.g. weekdays 09:00 to 18:00. An end at or before the
@@ -129,6 +143,21 @@ impl Rules {
     }
 }
 
+impl Default for Rules {
+    fn default() -> Self {
+        Rules {
+            apps: Vec::new(),
+            on_ac_power: false,
+            external_display: false,
+            schedule: None,
+            stop_below_battery: None,
+            ai_aware: false,
+            ai_quiet_minutes: default_ai_quiet_minutes(),
+            ai_quiet_cpu_percent: default_ai_quiet_cpu_percent(),
+        }
+    }
+}
+
 /// The trigger reason while AI-aware mode holds.
 pub const AI_REASON: &str = "AI is working";
 
@@ -140,6 +169,14 @@ impl Rules {
     /// Whether a running app, by name or bundle id, is one a rule watches.
     pub fn watches_app(&self, running: &str) -> bool {
         self.apps.iter().any(|want| matches_app(want, running))
+    }
+
+    /// AI-aware mode's settings.
+    pub fn ai_settings(&self) -> crate::ai::Settings {
+        crate::ai::Settings {
+            grace: std::time::Duration::from_secs(u64::from(self.ai_quiet_minutes.max(1)) * 60),
+            idle_cpu: f64::from(self.ai_quiet_cpu_percent.clamp(1, 100)) / 100.0,
+        }
     }
 
     /// Whether any rule reads the power source or battery.
@@ -345,6 +382,7 @@ mod tests {
         let r: Rules = serde_json::from_str(r#"{"apps":["Zoom"]}"#).unwrap();
         assert_eq!(r.apps, vec!["Zoom"]);
         assert!(r.watches_app("zoom") && !r.watches_power());
+        assert_eq!(r.ai_settings(), crate::ai::Settings::default());
         let full = Rules {
             schedule: Some(Schedule::workday()),
             stop_below_battery: Some(20),

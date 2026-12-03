@@ -11,9 +11,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use marathon_core::protocol::{Holder, Reply, Request, Status, from_line, to_line};
-use marathon_core::{Mode, TimeZone, Timestamp, Until, ai, format_clock};
+use marathon_core::rules::Rules;
+use marathon_core::{Mode, TimeZone, Timestamp, Until, ai, format_clock, format_remaining};
 use marathon_engine::Engine;
 use marathon_engine::ipc::{self, Server};
+use marathon_engine::store;
 use marathon_power::Assertion;
 use marathon_sensors::activity;
 
@@ -121,9 +123,10 @@ Keep the Mac awake while AI is working, and let it sleep once the work stops.
 It watches coding agents (Claude Code, Codex, Cursor, Gemini, Grok, opencode,
 pi, Aider, …) and local model runners (Ollama, llama.cpp, MLX, LM Studio,
 oMLX, vLLM, …). An agent counts as working while it or anything it started
-uses the CPU; a model runner while it computes or the GPU is busy. After the
-last sign of work it stays awake 5 more minutes, so pauses while an agent
-waits on a reply don't let the Mac sleep. It looks every 15 seconds and runs
+uses the CPU; a model runner while it computes or the GPU is busy. It lets the
+Mac sleep only after 15 minutes of quiet: no AI tool working and the whole
+Mac under 10% CPU (an agent's build still running counts as work). Both
+numbers are in the Triggers window. It looks every 15 seconds and runs
 until you press Ctrl-C.
 
 `marathon ai check` looks twice, 3 seconds apart, and prints what it found.
@@ -301,11 +304,16 @@ fn serve(first: Option<&str>) -> ! {
         None => reply_and_exit(Err("__serve needs a request".into())),
     };
     let (tx, rx) = mpsc::channel::<()>();
-    let engine = Engine::new(
+    // The state is saved while a session runs, so if the Mac crashes or
+    // restarts the menu bar app brings it back. It is removed when the
+    // helper is done; the app only takes the lock after that.
+    let state = store::state_path();
+    let engine = Engine::with_state_file(
         Holder::Cli,
         Box::new(move |_| {
             let _ = tx.send(());
         }),
+        Some(state.clone()),
     );
     let server = match Server::start(engine.clone(), Duration::ZERO) {
         Ok(server) => server,
@@ -318,6 +326,7 @@ fn serve(first: Option<&str>) -> ! {
     loop {
         server.quiesce(|| {
             if !engine.status().active {
+                let _ = store::remove(&state);
                 std::process::exit(0)
             }
         });
@@ -356,17 +365,37 @@ fn run_command(mode: Mode, argv: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::from(exit_code(status)))
 }
 
+/// AI-aware mode's settings, from the triggers the app saved.
+fn ai_settings() -> ai::Settings {
+    store::load::<Rules>(&store::rules_path())
+        .unwrap_or_default()
+        .ai_settings()
+}
+
+/// One look at the AI tools, the GPU and the Mac's CPU.
+fn ai_sample(watch: &mut ai::Watch) -> Option<String> {
+    watch.sample(
+        activity::now(),
+        &activity::ai_processes(),
+        activity::gpu_utilization(),
+        activity::cpu_ticks(),
+    )
+}
+
 /// `marathon ai`: holds an assertion while AI is working, until killed.
 fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
-    let mut watch = ai::Watch::default();
+    let settings = ai_settings();
+    let mut watch = ai::Watch::new(settings);
     let mut held: Option<(Assertion, String)> = None;
     println!(
-        "Watching for AI at work (Ctrl-C to stop). {}.",
-        mode.describe()
+        "Watching for AI at work (Ctrl-C to stop). {}. The Mac may sleep after {} with AI \
+         tools quiet and the Mac under {:.0}% CPU.",
+        mode.describe(),
+        format_remaining(settings.grace),
+        settings.idle_cpu * 100.0
     );
     loop {
-        let now = activity::now();
-        let reason = watch.sample(now, &activity::ai_processes(), activity::gpu_utilization());
+        let reason = ai_sample(&mut watch);
         if reason != held.as_ref().map(|(_, r)| r.clone()) {
             let clock = format_clock(Timestamp::now(), &TimeZone::system());
             held = match reason {
@@ -378,7 +407,10 @@ fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
                     Some((a, r))
                 }
                 None => {
-                    println!("{clock}  idle: the Mac may sleep");
+                    println!(
+                        "{clock}  quiet for {}: the Mac may sleep",
+                        format_remaining(settings.grace)
+                    );
                     None
                 }
             };
@@ -389,10 +421,10 @@ fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
 
 /// `marathon ai check`: one 3-second look, printed.
 fn check_ai() -> Result<ExitCode, String> {
+    let settings = ai_settings();
     let gap = Duration::from_secs(3);
-    let mut watch = ai::Watch::default();
-    let gpu = activity::gpu_utilization();
-    watch.sample(activity::now(), &activity::ai_processes(), gpu);
+    let mut watch = ai::Watch::new(settings);
+    ai_sample(&mut watch);
     std::thread::sleep(gap);
     let after = activity::ai_processes();
     if after.is_empty() {
@@ -406,8 +438,19 @@ fn check_ai() -> Result<ExitCode, String> {
     if let Some(g) = gpu {
         println!("{:<27} {g:4}% busy", "GPU");
     }
-    match watch.sample(activity::now(), &after, gpu) {
-        Some(r) => println!("AI-aware mode would keep the Mac awake: {r}."),
+    let cpu = activity::cpu_ticks();
+    if let Some(share) = cpu.and_then(|c| watch.system_share(c)) {
+        println!("{:<27} {:4.0}% of all cores", "Whole Mac", share * 100.0);
+    }
+    let now = activity::now();
+    match watch.sample(now, &after, gpu, cpu) {
+        Some(r) => println!(
+            "AI-aware mode would keep the Mac awake: {r}. It may sleep after {} of quiet \
+             (AI tools idle, the Mac under {:.0}% CPU); countdown now: {}.",
+            format_remaining(settings.grace),
+            settings.idle_cpu * 100.0,
+            watch.countdown(now).map_or("-".into(), format_remaining)
+        ),
         None => println!("AI-aware mode would let the Mac sleep."),
     }
     Ok(ExitCode::SUCCESS)

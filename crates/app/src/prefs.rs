@@ -11,14 +11,16 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString, ns_string};
 
-const WIDTH: f64 = 500.0;
-const HEIGHT: f64 = 420.0;
+const WIDTH: f64 = 520.0;
+const HEIGHT: f64 = 450.0;
 const LEFT: f64 = 24.0;
 
 /// The open window and the controls read back on Save.
 pub struct Prefs {
     pub window: Retained<NSWindow>,
     ai: Retained<NSButton>,
+    quiet_minutes: Retained<NSTextField>,
+    quiet_cpu: Retained<NSTextField>,
     apps: Retained<NSTextField>,
     ac: Retained<NSButton>,
     display: Retained<NSButton>,
@@ -121,26 +123,37 @@ impl Prefs {
             1.0,
             460.0,
         );
-        form.label("Any of these apps is running:", 20.0, 2.0, 200.0);
+        form.label("Let the Mac sleep after", 38.0, 2.0, 150.0);
+        let quiet_minutes = form.field(&rules.ai_quiet_minutes.to_string(), "15", 186.0, 2.0, 40.0);
+        form.label("min with AI idle and CPU under", 230.0, 2.0, 200.0);
+        let quiet_cpu = form.field(
+            &rules.ai_quiet_cpu_percent.to_string(),
+            "10",
+            428.0,
+            2.0,
+            36.0,
+        );
+        form.label("%", 466.0, 2.0, 16.0);
+        form.label("Any of these apps is running:", 20.0, 3.0, 200.0);
         let apps = form.field(
             &rules.apps.join(", "),
             "Xcode, Zoom, com.apple.Keynote",
             210.0,
-            2.0,
+            3.0,
             240.0,
         );
         let ac = form.checkbox(
             "The power adapter is connected",
             rules.on_ac_power,
             18.0,
-            3.0,
+            4.0,
             400.0,
         );
         let display = form.checkbox(
             "An external display is connected",
             rules.external_display,
             18.0,
-            4.0,
+            5.0,
             400.0,
         );
         let schedule = rules.schedule.clone().unwrap_or_else(Schedule::workday);
@@ -148,18 +161,18 @@ impl Prefs {
             "On a schedule, from",
             rules.schedule.is_some(),
             18.0,
-            5.0,
+            6.0,
             160.0,
         );
-        let start = form.field(&format_time(schedule.start), "09:00", 180.0, 5.0, 64.0);
-        form.label("to", 252.0, 5.0, 24.0);
-        let end = form.field(&format_time(schedule.end), "18:00", 278.0, 5.0, 64.0);
+        let start = form.field(&format_time(schedule.start), "09:00", 180.0, 6.0, 64.0);
+        form.label("to", 252.0, 6.0, 24.0);
+        let end = form.field(&format_time(schedule.end), "18:00", 278.0, 6.0, 64.0);
         let days = Day::ALL
             .iter()
             .enumerate()
             .map(|(i, d)| {
                 let x = 38.0 + i as f64 * 62.0;
-                form.checkbox(d.short(), schedule.days.contains(d), x, 6.0, 60.0)
+                form.checkbox(d.short(), schedule.days.contains(d), x, 7.0, 60.0)
             })
             .collect();
 
@@ -167,23 +180,23 @@ impl Prefs {
             "On battery, turn everything off below",
             rules.stop_below_battery.is_some(),
             0.0,
-            7.5,
+            8.5,
             270.0,
         );
         let pct = rules
             .stop_below_battery
             .unwrap_or(Rules::SUGGESTED_BATTERY_STOP)
             .to_string();
-        let battery_pct = form.field(&pct, &pct, 272.0, 7.5, 44.0);
-        form.label("%", 320.0, 7.5, 20.0);
+        let battery_pct = form.field(&pct, &pct, 272.0, 8.5, 44.0);
+        form.label("%", 320.0, 8.5, 20.0);
         form.label(
             "Menu setting \u{201c}Let Screen Turn Off\u{201d} applies to triggers too.",
             0.0,
-            8.5,
+            9.5,
             452.0,
         );
 
-        let problem = form.label("", 0.0, 9.5, 452.0);
+        let problem = form.label("", 0.0, 10.5, 452.0);
         // SAFETY: the target is the app controller, which outlives the window,
         // and both selectors are implemented by it.
         let (save, cancel) = unsafe {
@@ -212,6 +225,8 @@ impl Prefs {
         Prefs {
             window,
             ai,
+            quiet_minutes,
+            quiet_cpu,
             apps,
             ac,
             display,
@@ -265,6 +280,14 @@ impl Prefs {
         } else {
             None
         };
+        let ai_quiet_minutes = match text(&self.quiet_minutes).parse::<u32>() {
+            Ok(m @ 1..=1440) => m,
+            _ => return Err("AI-aware quiet time should be 1 to 1440 minutes.".into()),
+        };
+        let ai_quiet_cpu_percent = match text(&self.quiet_cpu).trim_end_matches('%').parse::<u8>() {
+            Ok(p @ 1..=100) => p,
+            _ => return Err("AI-aware CPU level should be a number from 1 to 100.".into()),
+        };
         let stop_below_battery = if checked(&self.battery) {
             match text(&self.battery_pct).trim_end_matches('%').parse::<u8>() {
                 Ok(p @ 1..=99) => Some(p),
@@ -280,6 +303,8 @@ impl Prefs {
             schedule,
             stop_below_battery,
             ai_aware: checked(&self.ai),
+            ai_quiet_minutes,
+            ai_quiet_cpu_percent,
         })
     }
 }

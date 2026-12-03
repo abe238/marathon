@@ -75,6 +75,18 @@ impl RuleHold {
     }
 }
 
+/// What Marathon must remember to come back exactly as it was after a
+/// crash or restart. Trigger holds are not kept: they are worked out again
+/// from the world.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Snapshot {
+    pub session: Option<Session>,
+    /// Triggers the user turned off that still applied.
+    pub paused: Vec<String>,
+    pub battery_low: Option<u8>,
+}
+
 /// Holds at most one session plus at most one trigger hold. Every method
 /// that may change state returns whether it did, so the caller knows when
 /// to update the assertion and UI.
@@ -171,6 +183,27 @@ impl Keeper {
     /// Ends the session only, leaving triggers alone.
     pub fn end_session(&mut self) -> bool {
         self.session.take().is_some()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            session: self.session.clone(),
+            paused: self.paused.clone(),
+            battery_low: self.battery_low,
+        }
+    }
+
+    /// Comes back to a snapshot. A session whose deadline passed while
+    /// Marathon was down ends, as it would have had Marathon kept running.
+    pub fn restore(&mut self, snap: Snapshot, now: Timestamp) -> bool {
+        let session = snap.session.filter(|s| !s.is_expired(now));
+        let changed = self.session != session
+            || self.paused != snap.paused
+            || self.battery_low != snap.battery_low;
+        self.session = session;
+        self.paused = snap.paused;
+        self.battery_low = snap.battery_low;
+        changed
     }
 
     /// Ends the session if its deadline has passed.
@@ -337,6 +370,37 @@ mod tests {
         k.start(session(None), ts("2026-12-03T10:00:00Z"));
         assert!(k.end_session());
         assert_eq!((k.wanted(), k.paused()), (Some(Mode::System), None));
+    }
+
+    #[test]
+    fn snapshot_round_trip_keeps_deadline_and_pauses() {
+        let now = ts("2026-12-03T10:00:00Z");
+        let mut k = Keeper::default();
+        k.start(session(Some("2026-12-03T12:00:00Z")), now);
+        k.apply(hold("Xcode is running"), Mode::System);
+        k.stop();
+        k.start(session(Some("2026-12-03T12:00:00Z")), now);
+        let snap = k.snapshot();
+        let json = serde_json::to_string(&snap).unwrap();
+        // Back after a crash at 11:00: same session, same end time, same pause.
+        let mut back = Keeper::default();
+        let restored: Snapshot = serde_json::from_str(&json).unwrap();
+        assert!(back.restore(restored, ts("2026-12-03T11:00:00Z")));
+        assert_eq!(back.session(), k.session());
+        assert_eq!(back.paused().as_deref(), Some("Xcode is running"));
+        // The paused trigger stays paused when it is reported again.
+        assert!(!back.apply(hold("Xcode is running"), Mode::System));
+    }
+
+    #[test]
+    fn restore_after_the_deadline_ends_the_session() {
+        let mut k = Keeper::default();
+        let snap = Snapshot {
+            session: Some(session(Some("2026-12-03T12:00:00Z"))),
+            ..Snapshot::default()
+        };
+        k.restore(snap, ts("2026-12-03T13:00:00Z"));
+        assert_eq!(k.wanted(), None);
     }
 
     #[test]

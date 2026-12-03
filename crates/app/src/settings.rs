@@ -2,7 +2,7 @@
 
 use marathon_core::Mode;
 use objc2::rc::Retained;
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::{NSString, NSUserDefaults, ns_string};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 /// Durations offered in the menus, in minutes; 0 means no end time.
@@ -72,9 +72,35 @@ pub fn set_click_minutes(minutes: u64) {
     defaults().setInteger_forKey(m, &NSString::from_str(CLICK_MINUTES));
 }
 
+/// Open at Login is a launch agent rather than a plain login item, so
+/// launchd also starts Marathon again if it crashes.
 fn login_service() -> Retained<SMAppService> {
-    // SAFETY: a plain class getter.
-    unsafe { SMAppService::mainAppService() }
+    // SAFETY: a plain class getter; the plist ships in the bundle.
+    unsafe {
+        SMAppService::agentServiceWithPlistName(ns_string!(
+            "com.github.abe238.marathon.agent.plist"
+        ))
+    }
+}
+
+/// Moves an Open at Login set up by an earlier version (a plain login
+/// item) to the launch agent.
+pub fn migrate_open_at_login() {
+    // SAFETY: plain calls on the main app service and the agent.
+    unsafe {
+        let old = SMAppService::mainAppService();
+        if old.status() != SMAppServiceStatus::Enabled {
+            return;
+        }
+        if let Err(e) = login_service().registerAndReturnError() {
+            eprintln!(
+                "Marathon: can't move Open at Login: {}",
+                e.localizedDescription()
+            );
+            return;
+        }
+        let _ = old.unregisterAndReturnError();
+    }
 }
 
 /// On, or waiting for the user to approve it in System Settings.

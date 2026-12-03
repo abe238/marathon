@@ -15,7 +15,7 @@ use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier}
 use marathon_core::ai;
 use marathon_core::protocol::{Holder, Request, Status};
 use marathon_core::rules::{AI_REASON, Rules};
-use marathon_core::{TimeZone, Timestamp, Until};
+use marathon_core::{Snapshot, TimeZone, Timestamp, Until};
 use marathon_engine::ipc::Server;
 use marathon_engine::{Engine, store, walltime_at, walltime_in};
 use marathon_sensors::activity;
@@ -23,13 +23,13 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSCellImagePosition, NSControlStateValueOff,
-    NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
-    NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWorkspace,
-    NSWorkspaceDidWakeNotification,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationWillTerminateNotification,
+    NSCellImagePosition, NSControlStateValueOff, NSControlStateValueOn, NSEventMask,
+    NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem,
+    NSVariableStatusItemLength, NSWorkspace, NSWorkspaceDidWakeNotification,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSKeyValueObservingOptions, NSNotification, NSObject,
+    MainThreadMarker, NSKeyValueObservingOptions, NSNotification, NSNotificationCenter, NSObject,
     NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, ns_string,
 };
 
@@ -208,9 +208,21 @@ define_class!(
             evaluate_soon();
         }
 
+        /// Quit from the menu: the user is done, so there is nothing to
+        /// come back to. Next launch follows the settings.
         #[unsafe(method(quit:))]
         fn quit(&self, _sender: &NSMenuItem) {
+            self.engine().stop();
+            let _ = store::remove(&store::state_path());
             NSApplication::sharedApplication(self.mtm()).terminate(None);
+        }
+
+        /// Any orderly exit (Quit, logout, restart, an update) is not a
+        /// crash. The saved state stays, so after a restart Marathon comes
+        /// back as it was.
+        #[unsafe(method(willTerminate:))]
+        fn will_terminate(&self, _note: &NSNotification) {
+            let _ = store::remove(&store::launches_path());
         }
     }
 );
@@ -276,7 +288,7 @@ impl Controller {
             tick: Cell::new(0),
             error: RefCell::new(None),
             trigger_error: RefCell::new(None),
-            rules: RefCell::new(store::load(&store::rules_path())),
+            rules: RefCell::new(store::load(&store::rules_path()).unwrap_or_default()),
             schedule_edge: Cell::new(None),
             evaluation_queued: Cell::new(false),
             prefs: RefCell::new(None),
@@ -413,7 +425,7 @@ impl Controller {
             self.ivars().rules.borrow().ai_aware,
         );
         ai.setToolTip(Some(ns_string!(
-            "Stay awake while AI agents (Claude Code, Codex, Cursor, \u{2026}) or local models (Ollama, MLX, LM Studio, \u{2026}) are working, and sleep 5 minutes after they stop."
+            "Stay awake while AI agents (Claude Code, Codex, Cursor, \u{2026}) or local models (Ollama, MLX, LM Studio, \u{2026}) are working. The Mac may sleep after 15 minutes with AI idle and CPU under 10% (change both under Triggers)."
         )));
         menu.addItem(&ai);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
@@ -480,10 +492,43 @@ impl Controller {
         }
     }
 
+    /// Starts up from the state saved before the last exit: after a crash
+    /// or a restart, exactly as it was (the same session and end time, the
+    /// same paused triggers). With nothing saved (first launch, or the user
+    /// quit), or after repeated crashes, it follows the settings.
+    fn resume(&self, saved: Option<Snapshot>, crash_loop: bool) {
+        // A session just taken over from the CLI is newer than any file.
+        if self.engine().status().active {
+            return;
+        }
+        match saved {
+            Some(snap) if !crash_loop => {
+                if let Err(e) = self.engine().restore(snap) {
+                    *self.ivars().error.borrow_mut() =
+                        Some(format!("Couldn't resume the last session: {e}"));
+                }
+                return;
+            }
+            Some(_) => {
+                *self.ivars().error.borrow_mut() = Some(
+                    "Marathon restarted after crashing several times, so it started fresh".into(),
+                );
+            }
+            None => {}
+        }
+        if settings::activate_at_launch() {
+            self.start_for(settings::click_minutes());
+        }
+    }
+
     /// Saves and applies new rules.
     fn set_rules(&self, rules: Rules) -> io::Result<()> {
         store::save(&store::rules_path(), &rules)?;
         let ai_flipped = self.ivars().rules.borrow().ai_aware != rules.ai_aware;
+        self.ivars()
+            .ai
+            .borrow_mut()
+            .set_settings(rules.ai_settings());
         *self.ivars().rules.borrow_mut() = rules;
         // Other edits keep AI-aware mode's history and grace period.
         if ai_flipped {
@@ -497,7 +542,7 @@ impl Controller {
     fn restart_ai(&self) {
         let ivars = self.ivars();
         ivars.ai_tick.set(ivars.ai_tick.get().wrapping_add(1));
-        ivars.ai.take();
+        *ivars.ai.borrow_mut() = ai::Watch::new(ivars.rules.borrow().ai_settings());
         ivars.ai_working.take();
         if ivars.rules.borrow().ai_aware {
             self.sample_ai_after(Duration::ZERO);
@@ -514,17 +559,21 @@ impl Controller {
         let _ = queue.after(walltime_in(delay), move || {
             let seen = activity::ai_processes();
             let gpu = activity::gpu_utilization();
-            on_main(None, move |c| c.ai_sampled(tick, &seen, gpu));
+            let cpu = activity::cpu_ticks();
+            on_main(None, move |c| c.ai_sampled(tick, &seen, gpu, cpu));
         });
     }
 
-    fn ai_sampled(&self, tick: u64, seen: &[ai::Seen], gpu: Option<u8>) {
+    fn ai_sampled(&self, tick: u64, seen: &[ai::Seen], gpu: Option<u8>, cpu: Option<ai::CpuTicks>) {
         let ivars = self.ivars();
         if tick != ivars.ai_tick.get() {
             return;
         }
         let first = ivars.ai.borrow().is_new();
-        let reason = ivars.ai.borrow_mut().sample(activity::now(), seen, gpu);
+        let reason = ivars
+            .ai
+            .borrow_mut()
+            .sample(activity::now(), seen, gpu, cpu);
         let flipped = reason.is_some() != ivars.ai_working.borrow().is_some();
         *ivars.ai_working.borrow_mut() = reason;
         if flipped {
@@ -562,6 +611,12 @@ impl Controller {
                     Some(NSWorkspaceDidWakeNotification),
                     None,
                 );
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                self,
+                sel!(willTerminate:),
+                Some(NSApplicationWillTerminateNotification),
+                None,
+            );
             // Launch and quit notifications skip background apps; this
             // key covers every app.
             workspace.addObserver_forKeyPath_options_context(
@@ -685,27 +740,47 @@ fn next_minute_change(left: Duration) -> Duration {
     left.saturating_sub(next)
 }
 
+/// Launches in a row, each crashing within `CLEAN_RUN`, after which
+/// Marathon starts from its settings instead of the saved state...
+const SAFE_AFTER: usize = 3;
+/// ...and after which it stops starting at all.
+const GIVE_UP_AFTER: usize = 6;
+const CLEAN_RUN: Duration = Duration::from_secs(60);
+
 fn main() {
     let mtm = MainThreadMarker::new().expect("runs on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let engine = Engine::new(
+    let engine = Engine::with_state_file(
         Holder::App,
         Box::new(|_| on_main(None, Controller::refresh)),
+        Some(store::state_path()),
     );
     match Server::take_over(&engine) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return,
         Err(e) => eprintln!("Marathon: the CLI won't be able to reach the app: {e}"),
     }
+    // Crash recovery: launches that crash within a minute add up. A few
+    // in a row means something here keeps crashing, so start from the
+    // settings rather than the saved state; many means give up (exit 0
+    // tells launchd not to try again).
+    let launches = store::record_launch(&store::launches_path(), Timestamp::now());
+    if launches >= GIVE_UP_AFTER {
+        eprintln!("Marathon: crashed {launches} times in a row; not starting again");
+        return;
+    }
+    let saved: Option<Snapshot> = store::load(&store::state_path());
     let controller = Controller::new(mtm, engine.clone());
     CONTROLLER.with(|c| {
         let _ = c.set(controller.clone());
     });
-    if settings::activate_at_launch() && !engine.status().active {
-        controller.start_for(settings::click_minutes());
-    }
+    settings::migrate_open_at_login();
+    controller.resume(saved, launches >= SAFE_AFTER);
+    on_main(Some(walltime_in(CLEAN_RUN)), |_| {
+        let _ = store::remove(&store::launches_path());
+    });
     controller.watch_world();
     controller.restart_ai();
     controller.evaluate();

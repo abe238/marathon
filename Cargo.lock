@@ -140,8 +140,10 @@ name = "marathon-engine"
 version = "0.1.0"
 dependencies = [
  "dispatch2",
+ "jiff",
  "marathon-core",
  "marathon-power",
+ "serde",
  "serde_json",
 ]
 

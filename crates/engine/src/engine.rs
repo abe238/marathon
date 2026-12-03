@@ -1,11 +1,12 @@
 use std::io;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
 use marathon_core::protocol::{Holder, Reply, Request, Status};
 use marathon_core::rules::Verdict;
-use marathon_core::{Keeper, Mode, Session, TimeZone, Timestamp, format_clock};
+use marathon_core::{Keeper, Mode, Session, Snapshot, TimeZone, Timestamp, format_clock};
 use marathon_power::Assertion;
 
 /// Called with the new status after every change, outside the engine lock.
@@ -21,6 +22,8 @@ struct Inner {
     state: Mutex<State>,
     holder: Holder,
     listener: Listener,
+    /// Where to save a snapshot after every change, if anywhere.
+    state_file: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -31,13 +34,30 @@ struct State {
 
 impl Engine {
     pub fn new(holder: Holder, listener: Listener) -> Self {
+        Self::with_state_file(holder, listener, None)
+    }
+
+    /// An engine that saves a snapshot to `state_file` after every change,
+    /// so it can come back after a crash with `restore`.
+    pub fn with_state_file(
+        holder: Holder,
+        listener: Listener,
+        state_file: Option<PathBuf>,
+    ) -> Self {
         Engine {
             inner: Arc::new(Inner {
                 state: Mutex::default(),
                 holder,
                 listener,
+                state_file,
             }),
         }
+    }
+
+    /// Comes back to a saved snapshot: the same session with the same end
+    /// time, and the same paused triggers.
+    pub fn restore(&self, snap: Snapshot) -> io::Result<Status> {
+        self.update(|k, now| k.restore(snap, now))
     }
 
     pub fn status(&self) -> Status {
@@ -127,6 +147,12 @@ impl Engine {
         }
         if let Some(until) = st.keeper.session().and_then(|s| s.until) {
             self.arm_deadline(until, now);
+        }
+        // Saved under the lock, so the file always ends with the latest.
+        if let Some(path) = &self.inner.state_file
+            && let Err(e) = crate::store::save(path, &st.keeper.snapshot())
+        {
+            eprintln!("Marathon: can't save the state for crash recovery: {e}");
         }
         let status = self.inner.status(&st);
         drop(st);

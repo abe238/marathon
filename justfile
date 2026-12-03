@@ -47,10 +47,11 @@ bundle: build
     #!/usr/bin/env bash
     set -euo pipefail
     rm -rf "{{app}}" dist/AppIcon.iconset
-    mkdir -p "{{app}}/Contents/MacOS" "{{app}}/Contents/Helpers" "{{app}}/Contents/Resources" dist/AppIcon.iconset
+    mkdir -p "{{app}}/Contents/MacOS" "{{app}}/Contents/Helpers" "{{app}}/Contents/Resources" "{{app}}/Contents/Library/LaunchAgents" dist/AppIcon.iconset
     cp target/release/marathon-app "{{app}}/Contents/MacOS/Marathon"
     cp target/release/marathon "{{app}}/Contents/Helpers/marathon"
     sed "s/VERSION/{{version}}/g" packaging/Info.plist > "{{app}}/Contents/Info.plist"
+    cp packaging/com.github.abe238.marathon.agent.plist "{{app}}/Contents/Library/LaunchAgents/"
     for s in 16 32 128 256 512; do
       for scale in 1 2; do
         suffix=$([ $scale = 2 ] && echo @2x || true)
