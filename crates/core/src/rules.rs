@@ -79,8 +79,9 @@ pub struct World {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    /// A trigger wants the Mac awake, for this reason ("Xcode is running").
-    Hold(String),
+    /// Triggers want the Mac awake, for these reasons ("Xcode is running"),
+    /// in the order the rules are listed. Never empty.
+    Hold(Vec<String>),
     /// No trigger applies.
     Idle,
     /// On battery below the threshold: stop everything.
@@ -94,25 +95,28 @@ impl Rules {
         {
             return Verdict::BatteryLow(pct);
         }
-        if let Some(app) = self
+        let mut reasons: Vec<String> = self
             .apps
             .iter()
-            .find(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
-        {
-            return Verdict::Hold(format!("{} is running", app.trim()));
-        }
+            .filter(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
+            .map(|app| format!("{} is running", app.trim()))
+            .collect();
         if self.on_ac_power && w.on_ac_power {
-            return Verdict::Hold("on the power adapter".into());
+            reasons.push("on the power adapter".into());
         }
         if self.external_display && w.external_display {
-            return Verdict::Hold("an external display is connected".into());
+            reasons.push("an external display is connected".into());
         }
         if let Some(s) = &self.schedule
             && s.contains(w.now)
         {
-            return Verdict::Hold(format!("scheduled {}", s.describe()));
+            reasons.push(format!("scheduled {}", s.describe()));
         }
-        Verdict::Idle
+        if reasons.is_empty() {
+            Verdict::Idle
+        } else {
+            Verdict::Hold(reasons)
+        }
     }
 }
 
@@ -199,6 +203,10 @@ mod tests {
         s.parse().unwrap()
     }
 
+    fn hold(reasons: &[&str]) -> Verdict {
+        Verdict::Hold(reasons.iter().map(|r| r.to_string()).collect())
+    }
+
     fn world() -> World {
         World {
             now: dt("2026-12-03T12:00"), // a Thursday
@@ -220,7 +228,7 @@ mod tests {
         let mut w = world();
         assert_eq!(rules.evaluate(&w), Verdict::Idle);
         w.running_apps = vec!["Xcode".into(), "com.apple.dt.Xcode".into()];
-        assert_eq!(rules.evaluate(&w), Verdict::Hold("xcode is running".into()));
+        assert_eq!(rules.evaluate(&w), hold(&["xcode is running"]));
         w.running_apps = vec!["com.apple.keynote".into()];
         assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
     }
@@ -237,12 +245,12 @@ mod tests {
         w.external_display = true;
         assert_eq!(
             rules.evaluate(&w),
-            Verdict::Hold("an external display is connected".into())
+            hold(&["an external display is connected"])
         );
         w.on_ac_power = true;
         assert_eq!(
             rules.evaluate(&w),
-            Verdict::Hold("on the power adapter".into())
+            hold(&["on the power adapter", "an external display is connected"])
         );
     }
 

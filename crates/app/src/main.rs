@@ -7,6 +7,7 @@ mod settings;
 mod triggers;
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
 use std::io;
 use std::time::Duration;
 
@@ -23,11 +24,11 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSCellImagePosition, NSControlStateValueOff,
     NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
     NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWorkspace,
-    NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
     NSWorkspaceDidWakeNotification,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSString, ns_string,
+    MainThreadMarker, NSKeyValueObservingOptions, NSNotification, NSObject,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, ns_string,
 };
 
 use prefs::Prefs;
@@ -49,6 +50,8 @@ struct Ivars {
     tick: Cell<u64>,
     /// Why the last attempt to turn on failed, shown until the next change.
     error: RefCell<Option<String>>,
+    /// Why a trigger couldn't hold, until the next evaluation.
+    trigger_error: RefCell<Option<String>>,
     rules: RefCell<Rules>,
     /// The schedule edge a timer is armed for; other timers do nothing.
     schedule_edge: Cell<Option<Timestamp>>,
@@ -127,7 +130,12 @@ define_class!(
         fn open_triggers(&self, _sender: &NSMenuItem) {
             let mtm = self.mtm();
             let mut prefs = self.ivars().prefs.borrow_mut();
-            let p = prefs.get_or_insert_with(|| Prefs::open(&self.ivars().rules.borrow(), self, mtm));
+            // A window closed with its close button is rebuilt from the
+            // saved rules, so abandoned edits are gone.
+            if !prefs.as_ref().is_some_and(|p| p.window.isVisible()) {
+                *prefs = Some(Prefs::open(&self.ivars().rules.borrow(), self, mtm));
+            }
+            let Some(p) = prefs.as_ref() else { return };
             let app = NSApplication::sharedApplication(mtm);
             app.activate();
             p.window.makeKeyAndOrderFront(None);
@@ -153,16 +161,29 @@ define_class!(
                 return;
             }
             *self.ivars().rules.borrow_mut() = rules;
-            self.close_triggers();
+            self.close_triggers_soon();
             self.evaluate();
         }
 
         #[unsafe(method(cancelTriggers:))]
         fn cancel_triggers(&self, _sender: Option<&AnyObject>) {
-            self.close_triggers();
+            self.close_triggers_soon();
         }
 
-        /// Any watched app launched or quit, or the Mac woke.
+        /// `runningApplications` changed: an app, including a background
+        /// one, launched or quit.
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe_value(
+            &self,
+            _key_path: Option<&NSString>,
+            _object: Option<&AnyObject>,
+            _change: Option<&AnyObject>,
+            _context: *mut c_void,
+        ) {
+            evaluate_soon();
+        }
+
+        /// The Mac woke.
         #[unsafe(method(worldChanged:))]
         fn world_changed(&self, _note: &NSNotification) {
             evaluate_soon();
@@ -235,6 +256,7 @@ impl Controller {
             icons,
             tick: Cell::new(0),
             error: RefCell::new(None),
+            trigger_error: RefCell::new(None),
             rules: RefCell::new(store::load(&store::rules_path())),
             schedule_edge: Cell::new(None),
             evaluation_queued: Cell::new(false),
@@ -405,9 +427,9 @@ impl Controller {
         let result = self
             .engine()
             .apply(rules.evaluate(&world), settings::mode());
-        if let Err(e) = result {
-            *self.ivars().error.borrow_mut() = Some(format!("A trigger couldn't turn on: {e}"));
-        }
+        *self.ivars().trigger_error.borrow_mut() = result
+            .err()
+            .map(|e| format!("A trigger couldn't turn on: {e}"));
 
         let tz = TimeZone::system();
         let edge = rules
@@ -427,30 +449,38 @@ impl Controller {
         }
     }
 
-    fn close_triggers(&self) {
-        if let Some(p) = self.ivars().prefs.borrow_mut().take() {
-            p.window.close();
-        }
+    /// Closes the Triggers window once the current action has returned,
+    /// since the action's button lives in it.
+    fn close_triggers_soon(&self) {
+        on_main(None, |c| {
+            if let Some(p) = c.ivars().prefs.borrow_mut().take() {
+                p.window.close();
+            }
+        });
     }
 
     /// Re-evaluates on app launch and quit, wake, power and display changes.
     fn watch_world(&self) {
-        let center = NSWorkspace::sharedWorkspace().notificationCenter();
-        // SAFETY: the controller lives for the whole process, and
-        // `worldChanged:` takes one NSNotification.
+        let workspace = NSWorkspace::sharedWorkspace();
+        // SAFETY: the controller lives for the whole process and implements
+        // both `worldChanged:` and the KVO callback.
         unsafe {
-            for name in [
-                NSWorkspaceDidLaunchApplicationNotification,
-                NSWorkspaceDidTerminateApplicationNotification,
-                NSWorkspaceDidWakeNotification,
-            ] {
-                center.addObserver_selector_name_object(
+            workspace
+                .notificationCenter()
+                .addObserver_selector_name_object(
                     self,
                     sel!(worldChanged:),
-                    Some(name),
+                    Some(NSWorkspaceDidWakeNotification),
                     None,
                 );
-            }
+            // Launch and quit notifications skip background apps; this
+            // key covers every app.
+            workspace.addObserver_forKeyPath_options_context(
+                self,
+                ns_string!("runningApplications"),
+                NSKeyValueObservingOptions::empty(),
+                std::ptr::null_mut(),
+            );
         }
         marathon_sensors::watch_power(evaluate_soon);
         marathon_sensors::watch_displays(evaluate_soon);
@@ -459,7 +489,13 @@ impl Controller {
     /// The first line of the menu and the tooltip: the last error, if any,
     /// else what Marathon is doing.
     fn headline(&self, status: &Status) -> String {
-        if let Some(e) = self.ivars().error.borrow().as_ref() {
+        let ivars = self.ivars();
+        if let Some(e) = ivars
+            .error
+            .borrow()
+            .as_ref()
+            .or(ivars.trigger_error.borrow().as_ref())
+        {
             return e.clone();
         }
         match (

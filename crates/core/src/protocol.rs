@@ -53,13 +53,14 @@ impl Status {
         let session = keeper.session().cloned();
         Status {
             active: keeper.wanted().is_some(),
-            trigger: keeper.rule().map(|r| r.reason.clone()),
-            paused_trigger: keeper.paused().map(str::to_owned),
+            trigger: keeper.rule().map(|r| r.reason()),
+            paused_trigger: keeper.paused(),
             battery_low: keeper.battery_low(),
             remaining_secs: session
                 .as_ref()
                 .and_then(|s| s.remaining(now))
-                .map(|d| d.as_secs()),
+                // Whole seconds, rounded up like every countdown shown.
+                .map(|d| d.as_millis().div_ceil(1000) as u64),
             session,
             holder: Some(holder),
             pid: Some(std::process::id()),

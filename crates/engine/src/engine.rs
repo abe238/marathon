@@ -186,9 +186,10 @@ impl State {
 /// stays awake, screen may turn off, until 17:30".
 fn assertion_name(mode: Mode, k: &Keeper) -> String {
     let mode = mode.describe();
-    let reason = k.rule().map(|r| r.reason.as_str());
+    let reason = k.rule().map(|r| r.reason());
     let Some(s) = k.session() else {
-        return format!("Marathon (trigger): {mode} while {}", reason.unwrap_or("?"));
+        let reason = reason.unwrap_or_default();
+        return format!("Marathon (trigger): {mode} while {reason}");
     };
     let until = match s.until {
         Some(u) => format!("until {}", format_clock(u, &TimeZone::system())),
@@ -310,10 +311,13 @@ mod tests {
             assertion_name(k.wanted().unwrap(), &k),
             "Marathon (cli): Mac stays awake, screen may turn off, no end time"
         );
-        k.apply(Verdict::Hold("Xcode is running".into()), Mode::System);
+        k.apply(Verdict::Hold(vec!["Xcode is running".into()]), Mode::System);
         assert!(assertion_name(k.wanted().unwrap(), &k).ends_with(", and while Xcode is running"));
         k.stop();
-        k.apply(Verdict::Hold("on the power adapter".into()), Mode::Display);
+        k.apply(
+            Verdict::Hold(vec!["on the power adapter".into()]),
+            Mode::Display,
+        );
         assert_eq!(
             assertion_name(k.wanted().unwrap(), &k),
             "Marathon (trigger): Mac and screen stay awake while on the power adapter"
@@ -323,7 +327,7 @@ mod tests {
     #[test]
     fn trigger_holds_an_assertion_and_off_pauses_it() {
         let (e, _rx) = engine();
-        let hold = || e.apply(Verdict::Hold("Zoom is running".into()), Mode::System);
+        let hold = || e.apply(Verdict::Hold(vec!["Zoom is running".into()]), Mode::System);
         let s = hold().unwrap();
         assert!(s.active);
         assert_eq!(s.trigger.as_deref(), Some("Zoom is running"));

@@ -60,25 +60,32 @@ impl Session {
     }
 }
 
-/// A trigger currently keeping the Mac awake.
+/// Triggers currently keeping the Mac awake.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleHold {
     pub mode: Mode,
-    /// Why, e.g. "Xcode is running".
-    pub reason: String,
+    /// Why, e.g. "Xcode is running". Never empty.
+    pub reasons: Vec<String>,
+}
+
+impl RuleHold {
+    /// "Xcode is running and on the power adapter".
+    pub fn reason(&self) -> String {
+        self.reasons.join(" and ")
+    }
 }
 
 /// Holds at most one session plus at most one trigger hold. Every method
 /// that may change state returns whether it did, so the caller knows when
 /// to update the assertion and UI.
 ///
-/// Turning off while a trigger holds pauses that trigger until its reason
-/// changes, so "off" always means off.
+/// Turning off while triggers hold pauses each of them until it stops
+/// applying, so "off" always means off.
 #[derive(Debug, Clone, Default)]
 pub struct Keeper {
     session: Option<Session>,
     rule: Option<RuleHold>,
-    paused: Option<String>,
+    paused: Vec<String>,
     battery_low: Option<u8>,
 }
 
@@ -91,9 +98,9 @@ impl Keeper {
         self.rule.as_ref()
     }
 
-    /// The reason of a trigger the user turned off, while it still applies.
-    pub fn paused(&self) -> Option<&str> {
-        self.paused.as_deref()
+    /// Triggers the user turned off that still apply.
+    pub fn paused(&self) -> Option<String> {
+        (!self.paused.is_empty()).then(|| self.paused.join(" and "))
     }
 
     /// The battery level Marathon turned off at, while it stays below the
@@ -117,29 +124,29 @@ impl Keeper {
     pub fn apply(&mut self, verdict: Verdict, mode: Mode) -> bool {
         let rule = match verdict {
             Verdict::BatteryLow(pct) => {
-                if self.battery_low.replace(pct).is_some() {
+                if self.battery_low.is_some() {
                     return false;
                 }
-                self.paused = None;
+                self.battery_low = Some(pct);
+                self.paused.clear();
                 self.rule = None;
                 self.session = None;
                 return true;
             }
-            Verdict::Hold(reason) => Some(RuleHold { mode, reason }),
-            Verdict::Idle => None,
+            Verdict::Hold(reasons) => reasons,
+            Verdict::Idle => Vec::new(),
         };
+        // A paused trigger is forgotten once it stops applying; the rest
+        // hold.
         let was_low = self.battery_low.take().is_some();
-        self.set_rule(rule) | was_low
-    }
-
-    /// Takes the latest trigger hold: `Some` to hold, `None` for none.
-    fn set_rule(&mut self, rule: Option<RuleHold>) -> bool {
-        let reason = rule.as_ref().map(|r| &r.reason);
-        if reason != self.paused.as_ref() {
-            self.paused = None;
-        }
-        let rule = rule.filter(|_| self.paused.is_none());
-        let changed = self.rule != rule;
+        let before = self.paused.len();
+        self.paused.retain(|p| rule.contains(p));
+        let reasons: Vec<String> = rule
+            .into_iter()
+            .filter(|r| !self.paused.contains(r))
+            .collect();
+        let rule = (!reasons.is_empty()).then_some(RuleHold { mode, reasons });
+        let changed = self.rule != rule || self.paused.len() != before || was_low;
         self.rule = rule;
         changed
     }
@@ -157,7 +164,7 @@ impl Keeper {
 
     /// The user turned off: ends the session and pauses any trigger hold.
     pub fn stop(&mut self) -> bool {
-        let had_rule = self.rule.take().map(|r| self.paused = Some(r.reason));
+        let had_rule = self.rule.take().map(|r| self.paused.extend(r.reasons));
         self.end_session() | had_rule.is_some()
     }
 
@@ -236,7 +243,33 @@ mod tests {
     }
 
     fn hold(reason: &str) -> Verdict {
-        Verdict::Hold(reason.into())
+        Verdict::Hold(vec![reason.into()])
+    }
+
+    #[test]
+    fn off_pauses_every_trigger_that_applied() {
+        let mut k = Keeper::default();
+        let both = Verdict::Hold(vec![
+            "Zoom is running".into(),
+            "on the power adapter".into(),
+        ]);
+        k.apply(both, Mode::System);
+        assert_eq!(
+            k.rule().unwrap().reason(),
+            "Zoom is running and on the power adapter"
+        );
+        k.stop();
+        // Zoom quits; the adapter was connected all along and stays paused.
+        assert!(k.apply(hold("on the power adapter"), Mode::System));
+        assert_eq!(k.wanted(), None);
+        assert_eq!(k.paused().as_deref(), Some("on the power adapter"));
+        // A trigger that starts applying after Off is not paused.
+        let more = Verdict::Hold(vec![
+            "on the power adapter".into(),
+            "Xcode is running".into(),
+        ]);
+        assert!(k.apply(more, Mode::System));
+        assert_eq!(k.rule().unwrap().reason(), "Xcode is running");
     }
 
     #[test]
@@ -263,7 +296,7 @@ mod tests {
         k.apply(hold("Xcode is running"), Mode::System);
         assert!(k.stop());
         assert_eq!(k.wanted(), None);
-        assert_eq!(k.paused(), Some("Xcode is running"));
+        assert_eq!(k.paused().as_deref(), Some("Xcode is running"));
         // The same trigger reported again stays paused.
         assert!(!k.apply(hold("Xcode is running"), Mode::System));
         assert_eq!(k.wanted(), None);
