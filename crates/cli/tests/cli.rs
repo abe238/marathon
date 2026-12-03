@@ -135,7 +135,7 @@ fn command_mode_holds_while_running_and_forwards_exit_code() {
     assert_eq!(out.status.code(), Some(7));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
-        text.contains("Marathon (command): system awake while `sh -c"),
+        text.contains("Marathon (command): system awake, display may sleep while `sh -c"),
         "{text}"
     );
 }

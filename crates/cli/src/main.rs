@@ -4,14 +4,14 @@
 //! running, otherwise a small background holder this command starts and
 //! that exits by itself once the session ends.
 
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
-use std::process::{Command, ExitCode};
-use std::sync::{Mutex, mpsc};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
-use marathon_core::protocol::{Holder, Request, Status};
-use marathon_core::{Mode, TimeZone, Timestamp, Until, format_remaining};
+use marathon_core::protocol::{Holder, Reply, Request, Status, from_line, to_line};
+use marathon_core::{Mode, TimeZone, Timestamp, Until, format_clock, format_remaining};
 use marathon_engine::Engine;
 use marathon_engine::ipc::{self, Server};
 use marathon_power::Assertion;
@@ -68,7 +68,7 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
                 println!("marathon {}", env!("CARGO_PKG_VERSION"));
                 return Ok(ExitCode::SUCCESS);
             }
-            "__serve" => serve(),
+            "__serve" => serve(args.get(1).map(String::as_str)),
             s if s.starts_with('-') => return Err(format!("unknown option {s}; see --help")),
             _ => words.push(a.as_str()),
         }
@@ -85,13 +85,13 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
     let status = match verb {
         "on" | "start" => turn_on(mode, rest)?,
         "off" | "stop" => no_extra(rest).and_then(|()| turn_off())?,
-        "toggle" => match current()? {
+        "toggle" => match ask(&Request::Status)? {
             Some(s) if s.active => turn_off()?,
             _ => turn_on(mode, rest)?,
         },
         "status" => no_extra(rest)
-            .and_then(|()| current())?
-            .unwrap_or_else(idle),
+            .and_then(|()| ask(&Request::Status))?
+            .unwrap_or_else(Status::idle),
         other => return Err(format!("unknown command {other:?}; see --help")),
     };
     if json {
@@ -125,101 +125,89 @@ fn turn_on(mode: Mode, rest: &[&str]) -> Result<Status, String> {
         until,
         source: "cli".into(),
     };
-    match ipc::request(&req) {
-        Err(e) if ipc::is_no_server(&e) => {
-            start_holder()?;
-            send(&req)
-        }
-        other => other.map_err(io_err)?,
+    match ask(&req)? {
+        Some(status) => Ok(status),
+        None => start_holder(&req),
     }
 }
 
 fn turn_off() -> Result<Status, String> {
-    Ok(match ipc::request(&Request::Off) {
-        Err(e) if ipc::is_no_server(&e) => idle(),
-        other => other.map_err(io_err)??,
-    })
+    Ok(ask(&Request::Off)?.unwrap_or_else(Status::idle))
 }
 
-/// The server's status, or `None` when nothing is serving.
-fn current() -> Result<Option<Status>, String> {
-    match ipc::request(&Request::Status) {
+/// Sends `req` to the running server; `None` when nothing is serving.
+fn ask(req: &Request) -> Result<Option<Status>, String> {
+    match ipc::request(req) {
         Err(e) if ipc::is_no_server(&e) => Ok(None),
-        other => other.map_err(io_err)?.map(Some),
+        Err(e) => Err(format!("can't reach the Marathon service: {e}")),
+        Ok(reply) => reply.map(Some),
     }
 }
 
-fn send(req: &Request) -> Result<Status, String> {
-    ipc::request(req).map_err(io_err)?
-}
-
-fn io_err(e: std::io::Error) -> String {
-    format!("can't reach the Marathon service: {e}")
-}
-
-fn idle() -> Status {
-    Status {
-        active: false,
-        mode: None,
-        started: None,
-        until: None,
-        remaining_secs: None,
-        source: None,
-        holder: Holder::Cli,
-        pid: 0,
-    }
-}
-
-/// Starts the background holder and waits until it answers.
-fn start_holder() -> Result<(), String> {
+/// Starts the background holder with `req` as its first request and
+/// returns its reply, which it writes to the pipe once it is serving.
+fn start_holder(req: &Request) -> Result<Status, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    Command::new(exe)
+    let mut child = Command::new(exe)
         .arg("__serve")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .arg(to_line(req).trim_end())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
         .process_group(0)
         .spawn()
         .map_err(|e| format!("can't start the background holder: {e}"))?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while Instant::now() < deadline {
-        match ipc::request(&Request::Status) {
-            Ok(_) => return Ok(()),
-            Err(e) if ipc::is_no_server(&e) => thread::sleep(Duration::from_millis(10)),
-            Err(e) => return Err(io_err(e)),
-        }
+    let mut line = String::new();
+    let out = child
+        .stdout
+        .take()
+        .ok_or("no pipe to the background holder")?;
+    BufReader::new(out)
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    if line.is_empty() {
+        return Err("the background holder exited without answering".into());
     }
-    Err("the background holder did not start".into())
+    from_line::<Reply>(&line)?
 }
 
-/// The hidden `__serve` mode: hold sessions for the CLI until idle.
-fn serve() -> ! {
-    let (tx, rx) = mpsc::channel::<bool>();
-    let tx = Mutex::new(tx);
-    let engine = Engine::new(
-        Holder::Cli,
-        Box::new(move |s| {
-            let _ = tx.lock().map(|tx| tx.send(s.active));
-        }),
-    );
-    // If another process already serves, the client will reach that one.
-    let Ok(server) = Server::start(engine.clone(), false) else {
+/// The hidden `__serve REQUEST` mode: answer `REQUEST`, then keep serving
+/// until no session is left.
+fn serve(first: Option<&str>) -> ! {
+    let reply_and_exit = |reply: Reply| -> ! {
+        print!("{}", to_line(&reply));
+        let _ = std::io::stdout().flush();
         std::process::exit(0)
     };
-    // Give the client that started us time to send its first request.
-    let mut wait = Some(Duration::from_secs(5));
-    loop {
-        let active = match wait.take() {
-            Some(t) => rx.recv_timeout(t).ok(),
-            None => rx.recv().ok(),
-        };
-        if active != Some(true) {
-            server.quiesce(|| {
-                if !engine.status().active {
-                    std::process::exit(0)
-                }
-            });
+    let req = match first.map(from_line::<Request>) {
+        Some(Ok(req)) => req,
+        Some(Err(e)) => reply_and_exit(Err(e)),
+        None => reply_and_exit(Err("__serve needs a request".into())),
+    };
+    let (tx, rx) = mpsc::channel::<()>();
+    let engine = Engine::new(
+        Holder::Cli,
+        Box::new(move |_| {
+            let _ = tx.send(());
+        }),
+    );
+    let server = match Server::start(engine.clone(), false) {
+        Ok(server) => server,
+        // Another process started serving first: pass the request on.
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            reply_and_exit(ipc::request(&req).unwrap_or_else(|e| Err(e.to_string())))
         }
+        Err(e) => reply_and_exit(Err(format!("can't serve: {e}"))),
+    };
+    print!("{}", to_line(&engine.handle(req)));
+    let _ = std::io::stdout().flush();
+    loop {
+        server.quiesce(|| {
+            if !engine.status().active {
+                std::process::exit(0)
+            }
+        });
+        let _ = rx.recv();
     }
 }
 
@@ -227,10 +215,7 @@ fn run_command(mode: Mode, argv: &[String]) -> Result<ExitCode, String> {
     let (program, args) = argv.split_first().ok_or("give a command after `--`")?;
     let name = format!(
         "Marathon (command): {} while `{}` runs",
-        match mode {
-            Mode::Display => "display and system awake",
-            Mode::System => "system awake",
-        },
+        mode.describe(),
         argv.join(" ")
     );
     // Held until this process exits, however it exits.
@@ -252,24 +237,21 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 }
 
 fn describe(s: &Status) -> String {
-    if !s.active {
+    let Some(session) = &s.session else {
         return "Off: your Mac sleeps normally.".into();
-    }
-    let what = match s.mode {
-        Some(Mode::System) => "system awake, display may sleep",
-        _ => "display and system awake",
     };
-    let when = match (s.remaining_secs, s.until) {
+    let when = match (s.remaining_secs, session.until) {
         (Some(secs), Some(until)) => format!(
             "{} left, until {}",
             format_remaining(Duration::from_secs(secs)),
-            TimeZone::system().to_datetime(until).strftime("%H:%M")
+            format_clock(until, &TimeZone::system())
         ),
         _ => "no end time".into(),
     };
-    let by = match s.holder {
-        Holder::App => "the Marathon app".into(),
-        Holder::Cli => format!("background holder, pid {}", s.pid),
+    let by = match (s.holder, s.pid) {
+        (Some(Holder::App), _) => "the Marathon app".into(),
+        (_, Some(pid)) => format!("background holder, pid {pid}"),
+        _ => "an unknown process".into(),
     };
-    format!("On ({what}): {when}. Held by {by}.")
+    format!("On ({}): {when}. Held by {by}.", session.mode.describe())
 }

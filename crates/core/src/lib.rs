@@ -7,6 +7,6 @@ mod duration;
 mod keeper;
 pub mod protocol;
 
-pub use duration::{ParseError, Until, format_remaining};
+pub use duration::{ParseError, Until, format_clock, format_remaining};
 pub use jiff::{Timestamp, tz::TimeZone};
 pub use keeper::{Keeper, Mode, Session};

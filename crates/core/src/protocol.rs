@@ -3,7 +3,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::{Keeper, Mode};
+use crate::{Keeper, Mode, Session};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
@@ -15,8 +15,6 @@ pub enum Request {
     },
     Off,
     Status,
-    /// Asks a headless holder to exit after replying, so the app can take over.
-    Handover,
 }
 
 /// Which kind of process holds the assertion.
@@ -27,30 +25,42 @@ pub enum Holder {
     Cli,
 }
 
+/// What is keeping the Mac awake. `session`'s fields appear inline in JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     pub active: bool,
-    pub mode: Option<Mode>,
-    pub started: Option<Timestamp>,
-    pub until: Option<Timestamp>,
+    #[serde(flatten)]
+    pub session: Option<Session>,
     pub remaining_secs: Option<u64>,
-    pub source: Option<String>,
-    pub holder: Holder,
-    pub pid: u32,
+    /// Who serves, or `None` when nothing is running.
+    pub holder: Option<Holder>,
+    pub pid: Option<u32>,
 }
 
 impl Status {
+    /// The status of a running server.
     pub fn of(keeper: &Keeper, now: Timestamp, holder: Holder) -> Self {
-        let s = keeper.session();
+        let session = keeper.session().cloned();
         Status {
-            active: s.is_some(),
-            mode: s.map(|s| s.mode),
-            started: s.map(|s| s.started),
-            until: s.and_then(|s| s.until),
-            remaining_secs: s.and_then(|s| s.remaining(now)).map(|d| d.as_secs()),
-            source: s.map(|s| s.source.clone()),
-            holder,
-            pid: std::process::id(),
+            active: session.is_some(),
+            remaining_secs: session
+                .as_ref()
+                .and_then(|s| s.remaining(now))
+                .map(|d| d.as_secs()),
+            session,
+            holder: Some(holder),
+            pid: Some(std::process::id()),
+        }
+    }
+
+    /// The status when nothing is serving.
+    pub fn idle() -> Self {
+        Status {
+            active: false,
+            session: None,
+            remaining_secs: None,
+            holder: None,
+            pid: None,
         }
     }
 }
@@ -92,5 +102,28 @@ mod tests {
             Request::Off
         );
         assert!(from_line::<Request>("{").is_err());
+    }
+
+    #[test]
+    fn status_round_trips_with_and_without_session() {
+        let mut k = Keeper::default();
+        let now: Timestamp = "2026-12-03T10:00:00Z".parse().unwrap();
+        for st in [Status::of(&k, now, Holder::App), Status::idle()] {
+            assert_eq!(from_line::<Status>(&to_line(&st)).unwrap(), st);
+        }
+        k.start(
+            Session {
+                mode: Mode::System,
+                started: now,
+                until: Some("2026-12-03T11:00:00Z".parse().unwrap()),
+                source: "cli".into(),
+            },
+            now,
+        );
+        let st = Status::of(&k, now, Holder::Cli);
+        let line = to_line(&st);
+        assert!(line.contains("\"mode\":\"system\""), "{line}");
+        assert_eq!(st.remaining_secs, Some(3600));
+        assert_eq!(from_line::<Status>(&line).unwrap(), st);
     }
 }

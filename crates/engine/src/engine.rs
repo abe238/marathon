@@ -1,21 +1,13 @@
 use std::io;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::thread;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
 
+use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
 use marathon_core::protocol::{Holder, Reply, Request, Status};
-use marathon_core::{Keeper, Mode, Session, TimeZone, Timestamp};
+use marathon_core::{Keeper, Session, TimeZone, Timestamp, format_clock};
 use marathon_power::Assertion;
 
 /// Called with the new status after every change, outside the engine lock.
 pub type Listener = Box<dyn Fn(&Status) + Send + Sync>;
-
-/// Longest the deadline thread waits before re-reading the wall clock.
-/// Thread waits run on a clock that pauses while the Mac sleeps, so this
-/// bounds how late an expiry is noticed after waking when nobody calls
-/// [`Engine::recheck`]. It only applies while a timed session is running:
-/// with no deadline the thread sleeps until something changes.
-const MAX_WAIT: Duration = Duration::from_secs(60);
 
 /// Owns the session and the single assertion that backs it.
 #[derive(Clone)]
@@ -25,7 +17,6 @@ pub struct Engine {
 
 struct Inner {
     state: Mutex<State>,
-    changed: Condvar,
     holder: Holder,
     listener: Listener,
 }
@@ -37,22 +28,14 @@ struct State {
 }
 
 impl Engine {
-    /// Creates the engine and its deadline thread.
     pub fn new(holder: Holder, listener: Listener) -> Self {
-        let engine = Engine {
+        Engine {
             inner: Arc::new(Inner {
                 state: Mutex::default(),
-                changed: Condvar::new(),
                 holder,
                 listener,
             }),
-        };
-        let e = engine.clone();
-        thread::Builder::new()
-            .name("marathon-deadline".into())
-            .spawn(move || e.deadline_loop())
-            .expect("spawn deadline thread");
-        engine
+        }
     }
 
     pub fn status(&self) -> Status {
@@ -70,9 +53,8 @@ impl Engine {
             .unwrap_or_else(|_| self.status())
     }
 
-    /// Re-reads the wall clock, ending a session whose deadline passed
-    /// (for example while the Mac slept). Call it on wake.
-    pub fn recheck(&self) {
+    /// Ends the session if its deadline has passed.
+    fn expire(&self) {
         let _ = self.update(|k, now| k.tick(now));
     }
 
@@ -93,14 +75,6 @@ impl Engine {
                     source,
                 })
                 .map_err(|e| e.to_string()),
-            Request::Handover => match self.inner.holder {
-                Holder::App => Err("the app does not hand over its session".into()),
-                Holder::Cli => {
-                    let before = self.status();
-                    self.stop();
-                    Ok(before)
-                }
-            },
         }
     }
 
@@ -108,11 +82,12 @@ impl Engine {
         self.inner.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Applies `change`, makes the held assertion match the session, wakes
-    /// the deadline thread and tells the listener.
+    /// Applies `change`, makes the held assertion match the session, arms
+    /// the deadline and tells the listener.
     fn update(&self, change: impl FnOnce(&mut Keeper, Timestamp) -> bool) -> io::Result<Status> {
+        let now = Timestamp::now();
         let mut st = self.lock();
-        if !change(&mut st.keeper, Timestamp::now()) {
+        if !change(&mut st.keeper, now) {
             return Ok(self.inner.status(&st));
         }
         let result = st.sync_assertion();
@@ -120,33 +95,30 @@ impl Engine {
             st.keeper.stop();
             st.held = None;
         }
+        if let Some(until) = st.keeper.session().and_then(|s| s.until) {
+            self.arm_deadline(until, now);
+        }
         let status = self.inner.status(&st);
         drop(st);
-        self.inner.changed.notify_all();
         (self.inner.listener)(&status);
         result.map(|()| status)
     }
 
-    fn deadline_loop(&self) {
-        let mut st = self.lock();
-        loop {
-            let now = Timestamp::now();
-            if st.keeper.session().is_some_and(|s| s.is_expired(now)) {
-                drop(st);
-                self.recheck();
-                st = self.lock();
-                continue;
-            }
-            let cv = &self.inner.changed;
-            st = match st.keeper.next_deadline_in(now) {
-                None => cv.wait(st).unwrap_or_else(|e| e.into_inner()),
-                Some(d) => {
-                    cv.wait_timeout(st, d.min(MAX_WAIT))
-                        .unwrap_or_else(|e| e.into_inner())
-                        .0
-                }
-            };
-        }
+    /// Schedules an expiry check at `until` on a wall-clock dispatch timer.
+    /// Unlike a thread wait, it keeps counting while the Mac sleeps, so a
+    /// deadline that passes during sleep fires right after wake. Nothing
+    /// wakes up in between. A timer left over from a replaced session just
+    /// finds nothing to expire.
+    fn arm_deadline(&self, until: Timestamp, now: Timestamp) {
+        let delta = i64::try_from(until.duration_since(now).as_nanos())
+            .unwrap_or(i64::MAX)
+            .max(0);
+        let when = DispatchTime::WALLTIME_NOW.time(delta);
+        let queue = DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
+            DispatchQoS::Utility,
+        ));
+        let engine = self.clone();
+        let _ = queue.after(when, move || engine.expire());
     }
 }
 
@@ -169,37 +141,29 @@ impl State {
     }
 }
 
-/// The name shown by `pmset -g assertions`, e.g. "Marathon (cli) until 17:30".
+/// The name shown by `pmset -g assertions`, e.g. "Marathon (cli): system
+/// awake, display may sleep, until 17:30".
 fn assertion_name(s: &Session) -> String {
-    let what = match s.mode {
-        Mode::Display => "display and system awake",
-        Mode::System => "system awake",
+    let until = match s.until {
+        Some(u) => format!("until {}", format_clock(u, &TimeZone::system())),
+        None => "no end time".into(),
     };
-    match s.until {
-        Some(u) => {
-            let local = TimeZone::system().to_datetime(u);
-            format!(
-                "Marathon ({}): {what} until {}",
-                s.source,
-                local.strftime("%H:%M")
-            )
-        }
-        None => format!("Marathon ({}): {what}, no end time", s.source),
-    }
+    format!("Marathon ({}): {}, {until}", s.source, s.mode.describe())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use marathon_core::Mode;
     use std::sync::mpsc;
+    use std::time::Duration;
 
     fn engine() -> (Engine, mpsc::Receiver<Status>) {
         let (tx, rx) = mpsc::channel();
-        let tx = Mutex::new(tx);
         let e = Engine::new(
             Holder::Cli,
             Box::new(move |s| {
-                let _ = tx.lock().unwrap().send(s.clone());
+                let _ = tx.send(s.clone());
             }),
         );
         (e, rx)
@@ -218,7 +182,7 @@ mod tests {
         let (e, rx) = engine();
         let s = e.handle(on(Mode::System, None)).unwrap();
         assert!(s.active);
-        assert_eq!(s.mode, Some(Mode::System));
+        assert_eq!(s.session.unwrap().mode, Mode::System);
         assert!(e.lock().held.is_some());
         assert!(rx.recv().unwrap().active);
 
@@ -229,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn deadline_thread_expires_session() {
+    fn deadline_timer_expires_session() {
         let (e, rx) = engine();
         let until = Timestamp::now()
             .checked_add(Duration::from_millis(300))
@@ -242,6 +206,19 @@ mod tests {
     }
 
     #[test]
+    fn stale_timer_does_not_end_a_newer_session() {
+        let (e, rx) = engine();
+        let soon = Timestamp::now()
+            .checked_add(Duration::from_millis(200))
+            .unwrap();
+        e.handle(on(Mode::System, Some(soon))).unwrap();
+        e.handle(on(Mode::System, None)).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(e.status().active);
+        assert_eq!(rx.try_iter().filter(|s| !s.active).count(), 0);
+    }
+
+    #[test]
     fn replacing_session_keeps_one_assertion() {
         let (e, _rx) = engine();
         e.handle(on(Mode::Display, None)).unwrap();
@@ -249,16 +226,7 @@ mod tests {
         e.handle(on(Mode::System, None)).unwrap();
         let second = e.lock().held.as_ref().unwrap().id();
         assert_ne!(first, second);
-        assert_eq!(e.status().mode, Some(Mode::System));
-    }
-
-    #[test]
-    fn handover_stops_cli_holder() {
-        let (e, _rx) = engine();
-        e.handle(on(Mode::Display, None)).unwrap();
-        let before = e.handle(Request::Handover).unwrap();
-        assert!(before.active);
-        assert!(!e.status().active);
+        assert_eq!(e.status().session.unwrap().mode, Mode::System);
     }
 
     #[test]
@@ -271,7 +239,7 @@ mod tests {
         };
         assert_eq!(
             assertion_name(&s),
-            "Marathon (cli): system awake, no end time"
+            "Marathon (cli): system awake, display may sleep, no end time"
         );
     }
 }

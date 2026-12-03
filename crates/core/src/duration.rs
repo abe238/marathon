@@ -91,10 +91,7 @@ fn positive(d: Duration, input: &str) -> Result<Until, ParseError> {
 /// `1h30m`, `2h`, `45m`, `30s`, `1d`, `1.5h`, with optional spaces.
 fn parse_units(s: &str) -> Option<Duration> {
     let mut total = 0f64;
-    let mut rest = s.trim();
-    if rest.is_empty() {
-        return None;
-    }
+    let mut rest = s;
     while !rest.is_empty() {
         let num_len = rest
             .find(|c: char| !(c.is_ascii_digit() || c == '.'))
@@ -142,6 +139,11 @@ fn parse_clock(s: &str) -> Option<Time> {
         Some(false) => h % 12,
     };
     Time::new(hour, m, 0, 0).ok()
+}
+
+/// A deadline as a local 24-hour clock time, e.g. `17:30`.
+pub fn format_clock(at: Timestamp, tz: &TimeZone) -> String {
+    tz.to_datetime(at).strftime("%H:%M").to_string()
 }
 
 /// Short human form of what is left: `2h 05m`, `14m`, `45s`.

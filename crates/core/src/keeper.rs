@@ -19,6 +19,14 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Plain words for what this mode keeps awake.
+    pub fn describe(self) -> &'static str {
+        match self {
+            Mode::Display => "display and system awake",
+            Mode::System => "system awake, display may sleep",
+        }
+    }
+
     /// The IOKit assertion type that implements this mode.
     pub fn assertion_type(self) -> &'static str {
         match self {
@@ -62,11 +70,6 @@ impl Keeper {
         self.session.as_ref()
     }
 
-    /// The mode whose assertion should be held right now, if any.
-    pub fn wanted(&self) -> Option<Mode> {
-        self.session.as_ref().map(|s| s.mode)
-    }
-
     /// Starts or replaces the session. A session already expired at `now`
     /// is ignored.
     pub fn start(&mut self, session: Session, now: Timestamp) -> bool {
@@ -91,12 +94,6 @@ impl Keeper {
             false
         }
     }
-
-    /// How long until `tick` could next change anything; `None` means only
-    /// an explicit start or stop can.
-    pub fn next_deadline_in(&self, now: Timestamp) -> Option<Duration> {
-        self.session.as_ref().and_then(|s| s.remaining(now))
-    }
 }
 
 #[cfg(test)]
@@ -120,13 +117,13 @@ mod tests {
     fn start_stop() {
         let now = ts("2026-12-03T10:00:00Z");
         let mut k = Keeper::default();
-        assert_eq!(k.wanted(), None);
+        assert_eq!(k.session().map(|s| s.mode), None);
         assert!(k.start(session(None), now));
         assert!(!k.start(session(None), now), "same session is no change");
-        assert_eq!(k.wanted(), Some(Mode::Display));
+        assert_eq!(k.session().map(|s| s.mode), Some(Mode::Display));
         assert!(k.stop());
         assert!(!k.stop());
-        assert_eq!(k.wanted(), None);
+        assert_eq!(k.session().map(|s| s.mode), None);
     }
 
     #[test]
@@ -137,12 +134,12 @@ mod tests {
             ts("2026-12-03T10:00:00Z"),
         );
         assert_eq!(
-            k.next_deadline_in(ts("2026-12-03T10:30:00Z")),
+            k.session().unwrap().remaining(ts("2026-12-03T10:30:00Z")),
             Some(Duration::from_secs(1800))
         );
         assert!(!k.tick(ts("2026-12-03T10:59:59Z")));
         assert!(k.tick(ts("2026-12-03T11:00:00Z")));
-        assert_eq!(k.wanted(), None);
+        assert_eq!(k.session().map(|s| s.mode), None);
     }
 
     #[test]
@@ -164,7 +161,7 @@ mod tests {
             session(Some("2026-12-03T09:00:00Z")),
             ts("2026-12-03T10:00:00Z")
         ));
-        assert_eq!(k.wanted(), None);
+        assert_eq!(k.session().map(|s| s.mode), None);
     }
 
     #[test]

@@ -34,13 +34,22 @@ fn socket_path() -> PathBuf {
 
 /// Sends one request to the running server.
 pub fn request(req: &Request) -> io::Result<Reply> {
-    let mut stream = UnixStream::connect(socket_path())?;
+    let stream = UnixStream::connect(socket_path())?;
+    set_timeouts(&stream)?;
+    (&stream).write_all(to_line(req).as_bytes())?;
+    from_line(&read_line(&stream)?).map_err(io::Error::other)
+}
+
+fn set_timeouts(stream: &UnixStream) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    stream.write_all(to_line(req).as_bytes())?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))
+}
+
+/// Reads one line, capped so a bad peer cannot make us buffer forever.
+fn read_line(stream: &UnixStream) -> io::Result<String> {
     let mut line = String::new();
     BufReader::new(stream.take(MAX_LINE)).read_line(&mut line)?;
-    from_line(&line).map_err(io::Error::other)
+    Ok(line)
 }
 
 /// True when `err` from [`request`] means no server is running.
@@ -90,6 +99,7 @@ impl Server {
         let b = busy.clone();
         thread::Builder::new()
             .name("marathon-ipc".into())
+            .stack_size(256 * 1024)
             .spawn(move || {
                 for stream in listener.incoming().flatten() {
                     let _guard = b.lock().unwrap_or_else(|e| e.into_inner());
@@ -109,10 +119,7 @@ impl Server {
 }
 
 fn answer(engine: &Engine, stream: UnixStream) -> io::Result<()> {
-    stream.set_read_timeout(Some(IO_TIMEOUT))?;
-    stream.set_write_timeout(Some(IO_TIMEOUT))?;
-    let mut line = String::new();
-    BufReader::new((&stream).take(MAX_LINE)).read_line(&mut line)?;
-    let reply: Reply = from_line(&line).and_then(|req| engine.handle(req));
+    set_timeouts(&stream)?;
+    let reply: Reply = from_line(&read_line(&stream)?).and_then(|req| engine.handle(req));
     (&stream).write_all(to_line(&reply).as_bytes())
 }
