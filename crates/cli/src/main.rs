@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use marathon_core::protocol::{Holder, Reply, Request, Status, from_line, to_line};
-use marathon_core::{Mode, TimeZone, Timestamp, Until, format_clock, format_remaining};
+use marathon_core::{Mode, TimeZone, Timestamp, Until};
 use marathon_engine::Engine;
 use marathon_engine::ipc::{self, Server};
 use marathon_power::Assertion;
@@ -330,20 +330,12 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 }
 
 fn describe(s: &Status) -> String {
-    let Some(session) = &s.session else {
+    let (Some(session), Some(when)) = (&s.session, s.time_left(&TimeZone::system())) else {
         return if s.active {
             "On, but this marathon can't read the details; is the app a different version?".into()
         } else {
             "Off: your Mac sleeps normally.".into()
         };
-    };
-    let when = match (s.remaining_secs, session.until) {
-        (Some(secs), Some(until)) => format!(
-            "{} left, until {}",
-            format_remaining(Duration::from_secs(secs)),
-            format_clock(until, &TimeZone::system())
-        ),
-        _ => "no end time".into(),
     };
     let by = match (s.holder, s.pid) {
         (Some(Holder::App), _) => "the Marathon menu bar app".into(),

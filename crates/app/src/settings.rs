@@ -1,11 +1,16 @@
 //! User settings in NSUserDefaults, and the login item.
 
 use marathon_core::Mode;
-use objc2_foundation::{NSUserDefaults, ns_string};
+use objc2::rc::Retained;
+use objc2_foundation::{NSString, NSUserDefaults};
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 /// Durations offered in the menus, in minutes; 0 means no end time.
 pub const PRESETS: [u64; 8] = [0, 15, 30, 60, 120, 240, 480, 720];
+
+const LET_SCREEN_SLEEP: &str = "letScreenSleep";
+const ACTIVATE_AT_LAUNCH: &str = "activateAtLaunch";
+const CLICK_MINUTES: &str = "clickMinutes";
 
 pub fn preset_label(minutes: u64) -> String {
     match minutes {
@@ -17,53 +22,57 @@ pub fn preset_label(minutes: u64) -> String {
     }
 }
 
-pub struct Settings;
+fn defaults() -> Retained<NSUserDefaults> {
+    NSUserDefaults::standardUserDefaults()
+}
 
-impl Settings {
-    fn defaults() -> objc2::rc::Retained<NSUserDefaults> {
-        NSUserDefaults::standardUserDefaults()
-    }
+fn get(key: &str) -> bool {
+    defaults().boolForKey(&NSString::from_str(key))
+}
 
-    pub fn let_screen_sleep() -> bool {
-        Self::defaults().boolForKey(ns_string!("letScreenSleep"))
-    }
+fn flip(key: &str) {
+    defaults().setBool_forKey(!get(key), &NSString::from_str(key));
+}
 
-    pub fn set_let_screen_sleep(on: bool) {
-        Self::defaults().setBool_forKey(on, ns_string!("letScreenSleep"));
-    }
+pub fn let_screen_sleep() -> bool {
+    get(LET_SCREEN_SLEEP)
+}
 
-    pub fn mode() -> Mode {
-        if Self::let_screen_sleep() {
-            Mode::System
-        } else {
-            Mode::Display
-        }
-    }
+pub fn flip_let_screen_sleep() {
+    flip(LET_SCREEN_SLEEP);
+}
 
-    /// How long a click on the icon keeps the Mac awake; 0 = no end time.
-    pub fn click_minutes() -> u64 {
-        let m = Self::defaults().integerForKey(ns_string!("clickMinutes"));
-        u64::try_from(m)
-            .ok()
-            .filter(|m| PRESETS.contains(m))
-            .unwrap_or(0)
-    }
+pub fn activate_at_launch() -> bool {
+    get(ACTIVATE_AT_LAUNCH)
+}
 
-    pub fn set_click_minutes(minutes: u64) {
-        let m = isize::try_from(minutes).unwrap_or(0);
-        Self::defaults().setInteger_forKey(m, ns_string!("clickMinutes"));
-    }
+pub fn flip_activate_at_launch() {
+    flip(ACTIVATE_AT_LAUNCH);
+}
 
-    pub fn activate_at_launch() -> bool {
-        Self::defaults().boolForKey(ns_string!("activateAtLaunch"))
-    }
-
-    pub fn set_activate_at_launch(on: bool) {
-        Self::defaults().setBool_forKey(on, ns_string!("activateAtLaunch"));
+pub fn mode() -> Mode {
+    if let_screen_sleep() {
+        Mode::System
+    } else {
+        Mode::Display
     }
 }
 
-fn login_service() -> objc2::rc::Retained<SMAppService> {
+/// How long a click on the icon keeps the Mac awake; 0 = no end time.
+pub fn click_minutes() -> u64 {
+    let m = defaults().integerForKey(&NSString::from_str(CLICK_MINUTES));
+    u64::try_from(m)
+        .ok()
+        .filter(|m| PRESETS.contains(m))
+        .unwrap_or(0)
+}
+
+pub fn set_click_minutes(minutes: u64) {
+    let m = isize::try_from(minutes).unwrap_or(0);
+    defaults().setInteger_forKey(m, &NSString::from_str(CLICK_MINUTES));
+}
+
+fn login_service() -> Retained<SMAppService> {
     // SAFETY: a plain class getter.
     unsafe { SMAppService::mainAppService() }
 }
@@ -75,14 +84,14 @@ pub fn open_at_login() -> bool {
 
 /// Turns the login item on or off. If macOS wants the user to approve it,
 /// opens the Login Items settings.
-pub fn set_open_at_login(on: bool) {
+pub fn flip_open_at_login() {
     let service = login_service();
     // SAFETY: plain calls on the main app service.
     let result = unsafe {
-        if on {
-            service.registerAndReturnError()
-        } else {
+        if service.status() == SMAppServiceStatus::Enabled {
             service.unregisterAndReturnError()
+        } else {
+            service.registerAndReturnError()
         }
     };
     if let Err(e) = result {

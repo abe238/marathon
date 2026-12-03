@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
-use marathon_core::protocol::{Reply, Request, from_line, to_line};
+use marathon_core::protocol::{Holder, Reply, Request, from_line, to_line};
 
 use crate::Engine;
 
@@ -130,6 +130,46 @@ impl Server {
                 }
             })?;
         Ok(Server { busy, _lock: lock })
+    }
+
+    /// Serves `engine` for the rest of the process as the app. If the CLI's
+    /// background helper is serving, its session moves here first (our
+    /// assertion exists before it lets go), then it is told to stop and we
+    /// wait for its lock in the background.
+    pub fn take_over(engine: &Engine) -> io::Result<()> {
+        match Server::start(engine.clone(), false) {
+            Ok(server) => return server.keep(),
+            Err(e) if e.kind() != io::ErrorKind::WouldBlock => return Err(e),
+            Err(_) => {}
+        }
+        if let Ok(Ok(theirs)) = request(&Request::Status) {
+            if theirs.holder == Some(Holder::App) {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "Marathon is already running",
+                ));
+            }
+            if let Some(session) = theirs.session {
+                engine.start(session)?;
+            }
+            let _ = request(&Request::Off);
+        }
+        let engine = engine.clone();
+        thread::Builder::new()
+            .name("marathon-takeover".into())
+            .stack_size(STACK)
+            .spawn(move || {
+                if let Err(e) = Server::start(engine, true).and_then(Server::keep) {
+                    eprintln!("Marathon: can't take over from the CLI helper: {e}");
+                }
+            })?;
+        Ok(())
+    }
+
+    /// Keeps serving until the process exits (the lock must stay open).
+    pub fn keep(self) -> io::Result<()> {
+        std::mem::forget(self);
+        Ok(())
     }
 
     /// Runs `f` while no request is being answered, so a reply already

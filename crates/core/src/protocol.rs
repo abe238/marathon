@@ -53,6 +53,19 @@ impl Status {
         }
     }
 
+    /// "1h 23m left, until 17:30", or "no end time". `None` when off.
+    pub fn time_left(&self, tz: &jiff::tz::TimeZone) -> Option<String> {
+        let session = self.session.as_ref()?;
+        Some(match (self.remaining_secs, session.until) {
+            (Some(secs), Some(until)) => format!(
+                "{} left, until {}",
+                crate::format_remaining(std::time::Duration::from_secs(secs)),
+                crate::format_clock(until, tz)
+            ),
+            _ => "no end time".into(),
+        })
+    }
+
     /// The status when nothing is serving.
     pub fn idle() -> Self {
         Status {

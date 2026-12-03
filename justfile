@@ -52,8 +52,11 @@ bundle: build
     cp target/release/marathon "{{app}}/Contents/Helpers/marathon"
     sed "s/VERSION/{{version}}/g" packaging/Info.plist > "{{app}}/Contents/Info.plist"
     for s in 16 32 128 256 512; do
-      rsvg-convert -w $s -h $s packaging/AppIcon.svg -o dist/AppIcon.iconset/icon_${s}x${s}.png
-      rsvg-convert -w $((s*2)) -h $((s*2)) packaging/AppIcon.svg -o dist/AppIcon.iconset/icon_${s}x${s}@2x.png
+      for scale in 1 2; do
+        suffix=$([ $scale = 2 ] && echo @2x || true)
+        px=$((s * scale))
+        rsvg-convert -w $px -h $px packaging/AppIcon.svg -o "dist/AppIcon.iconset/icon_${s}x${s}${suffix}.png"
+      done
     done
     iconutil -c icns dist/AppIcon.iconset -o "{{app}}/Contents/Resources/AppIcon.icns"
     codesign --force --sign - "{{app}}/Contents/Helpers/marathon"
@@ -61,7 +64,7 @@ bundle: build
     codesign --verify --strict "{{app}}"
     echo "built {{app}} ({{version}})"
 
-# Install to ~/Applications, link the CLI into Homebrew's bin, and (re)start the app.
+# Install to ~/Applications, link the CLI into ~/.local/bin, and (re)start the app.
 install: bundle
     #!/usr/bin/env bash
     set -euo pipefail
@@ -70,6 +73,7 @@ install: bundle
     mkdir -p ~/Applications
     rm -rf ~/Applications/Marathon.app
     cp -R "{{app}}" ~/Applications/Marathon.app
-    ln -sf ~/Applications/Marathon.app/Contents/Helpers/marathon /opt/homebrew/bin/marathon
+    mkdir -p ~/.local/bin
+    ln -sf ~/Applications/Marathon.app/Contents/Helpers/marathon ~/.local/bin/marathon
     open ~/Applications/Marathon.app
-    echo "installed ~/Applications/Marathon.app and /opt/homebrew/bin/marathon"
+    echo "installed ~/Applications/Marathon.app and ~/.local/bin/marathon"
