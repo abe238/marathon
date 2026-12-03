@@ -288,12 +288,12 @@ mod tests {
 
         let (e, saved) = make();
         assert_eq!(saved, None);
-        e.handle(on(Mode::System, None));
+        e.handle(on(Mode::System, None)).unwrap();
         assert!(path.exists(), "a session is saved");
-        e.handle(Request::Off);
+        e.handle(Request::Off).unwrap();
         assert!(!path.exists(), "nothing to come back to, no file");
 
-        e.handle(on(Mode::System, None));
+        e.handle(on(Mode::System, None)).unwrap();
         let held = e.status().session;
         drop(e); // a crash: the file stays
         let (e, saved) = make();
