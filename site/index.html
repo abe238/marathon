@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Marathon for Mac</title>
+<meta name="description" content="Marathon keeps your Mac awake for exactly as long as you asked. A tiny menu bar app and a marathon command, written in Rust. Free and open source.">
+<meta name="theme-color" content="#c8322a">
+<meta property="og:title" content="Marathon: keep your Mac awake, for real">
+<meta property="og:description" content="One power assertion, held the whole way. Zero wakeups. A CLI that wraps your builds and agents. Free, Apache 2.0.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c8322a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='15.2' cy='4.3' r='2.1' fill='%23c8322a' stroke='none'/%3E%3Cpath d='M14.2 7.4 L11.4 13 M13.6 8.3 L10.4 9.6 L8.6 8 M13.6 8.3 L16.4 10.6 L18.6 9.4 M11.4 13 L14.6 15.4 L13.8 20.2 M11.4 13 L9.4 16.4 L5.6 17'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday product page, dry and honest like a race official
+   IDEA an athletics track: lanes, a finish tape, a race result sheet
+   PICTURE two lanes over 60 seconds: Caffeine's dashed hold with its wakeups vs Marathon's unbroken line
+   COLOUR track red field, white lane lines, near-black ink, tape yellow accent on one thing
+   TYPE Barlow Condensed (race bib numerals) + Inter, JetBrains Mono for commands
+   LAYOUT laptop: title + install across the top of the red band, lanes full width beneath; phone: stacked, lanes shortened */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121214);--ink:light-dark(#141416,#f2f2f3);--mute:light-dark(#55555c,#a3a3ab);--line:light-dark(#e3e3e6,#2a2a2f);--card:light-dark(#f5f5f6,#1a1a1d);--red:#c8322a;--red2:#a8261f;--tape:#ffd60a;--code:light-dark(#141416,#0b0b0c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.band{padding-block:clamp(36px,5vw,80px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1180px;margin:0 auto}
+h1,h2,.num{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;line-height:1.02;letter-spacing:-.01em;margin:0}
+h1{font-size:clamp(44px,7.4vw,88px)}
+h2{font-size:clamp(32px,4.4vw,52px);margin-bottom:.4em}
+h3{font-size:18px;margin:0 0 .3em}
+p{margin:0 0 1em;max-width:68ch}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+pre{overflow-x:auto;margin:0}
+nav{display:flex;align-items:center;gap:20px;flex-wrap:wrap;font-weight:600;font-size:15px}
+nav .brand{display:flex;align-items:center;gap:10px;font-size:18px;margin-right:auto;text-decoration:none}
+nav a{text-decoration:none;opacity:.9}
+nav a:hover{opacity:1;text-decoration:underline}
+.hero{background:linear-gradient(180deg,var(--red),var(--red2));color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 22px)}
+.hero .top{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:end;margin-top:clamp(36px,6vw,72px)}
+.hero p.lede{font-size:clamp(17px,1.6vw,20px);opacity:.95;margin-top:18px}
+.inst{background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:16px 18px;color:#fff}
+.inst pre{color:#fff;line-height:1.7}
+.inst .c{opacity:.6}
+.btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:10px;font-weight:600;text-decoration:none;min-height:44px}
+.btn.w{background:#fff;color:#141416}
+.btn.o{border:1.5px solid rgba(255,255,255,.7);color:#fff}
+.btn:hover{transform:translateY(-1px)}
+.track{margin-top:clamp(28px,4vw,48px)}
+.fig{position:relative;height:clamp(250px,26vw,300px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:600 14px Inter,system-ui,sans-serif;fill:#fff}
+.note{font-size:14px;opacity:.85;margin-top:10px;max-width:none}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 40px}
+.why h3{display:flex;gap:12px;align-items:baseline}
+.why h3 .num{font-size:30px;color:var(--red);min-width:1.1em}
+.why p{color:var(--mute);margin-left:calc(1.1em*30/18 + 12px)}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.term{background:var(--code);color:#e9e9ec;border-radius:14px;padding:18px 20px;box-shadow:0 1px 0 rgba(255,255,255,.06) inset;border:1px solid var(--line)}
+.term .bar{display:flex;gap:7px;margin-bottom:14px}.term .bar i{width:11px;height:11px;border-radius:50%;background:#3a3a40}
+.term pre{color:#e9e9ec;line-height:1.75}
+.term .p{color:#ff6b5e}.term .c{color:#8b8b95}.term .ok{color:#7ee2a0}
+.icons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ic{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 16px;text-align:center}
+.ic .mb{display:inline-flex;align-items:center;gap:6px;background:light-dark(#e9e9ec,#0b0b0c);border-radius:8px;padding:10px 16px;margin-bottom:14px;font:600 22px Inter,sans-serif;white-space:nowrap}
+.ic b{display:block}.ic span{color:var(--mute);font-size:14px}
+.nots{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px}
+.nots li{padding-left:26px;position:relative}
+.nots li::before{content:"";position:absolute;left:0;top:.75em;width:14px;height:3px;background:var(--red);border-radius:2px}
+.nots b{display:block}.nots span{color:var(--mute)}
+.alt{background:var(--card);border-block:1px solid var(--line)}
+details{border-bottom:1px solid var(--line);padding:14px 0}
+details summary{font-weight:600;cursor:pointer;font-size:17px}
+details p{margin:.6em 0 0;color:var(--mute)}
+.finish{background:#141416;color:#fff;text-align:left}
+.tape{height:14px;background:repeating-linear-gradient(90deg,#fff 0 22px,#141416 22px 44px)}
+.finish .row{display:flex;gap:24px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+footer{font-size:14px;color:var(--mute)}
+footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:860px){.hero .top,.split{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){nav .hide{display:none}.grid,.nots{grid-template-columns:minmax(0,1fr)}.icons{grid-template-columns:minmax(0,1fr)}.why p{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.runner{display:none}}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="in">
+    <nav>
+      <a class="brand" href="#"><svg width="30" height="30" viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="4" width="92" height="92" rx="21" fill="#fff"/><path d="M17 58 Q30 56 41.5 59" stroke="#ff3b30" stroke-width="4.4" fill="none" stroke-linecap="round"/><path d="M83 53 Q70 52.5 59.5 57.5" stroke="#ff3b30" stroke-width="4.4" fill="none" stroke-linecap="round"/><g transform="translate(19.5 20) scale(2.5)" fill="none" stroke="#1d1d1f" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="15.2" cy="4.3" r="2.1" fill="#1d1d1f" stroke="none"/><path d="M14.2 7.4 L11.4 13 M13.6 8.3 L10.4 9.6 L8.6 8 M13.6 8.3 L16.4 10.6 L18.6 9.4 M11.4 13 L14.6 15.4 L13.8 20.2 M11.4 13 L9.4 16.4 L5.6 17"/></g></svg>Marathon</a>
+      <a class="hide" href="#why">Why</a>
+      <a class="hide" href="#cli">CLI</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/abe238/marathon">GitHub</a>
+    </nav>
+    <div class="top">
+      <div>
+        <h1>Your Mac wants a nap. Not yet.</h1>
+        <p class="lede">Marathon keeps your Mac awake for exactly as long as you asked, and not a second longer. A tiny menu bar app and a <code>marathon</code> command, written in Rust. Free, open source, no account.</p>
+      </div>
+      <div>
+        <div class="inst"><pre><span class="c"># stay up two hours</span>
+marathon on 2h
+<span class="c"># awake while this runs</span>
+marathon -- cargo build</pre></div>
+        <div class="btns"><a class="btn w" href="https://github.com/abe238/marathon">Star on GitHub</a><a class="btn o" href="#install">Install in a minute</a></div>
+      </div>
+    </div>
+    <div class="track">
+      <div class="fig" id="lanes" role="img" aria-label="Over 60 seconds, Caffeine holds a power assertion for 48 seconds and wakes 6 times. Marathon holds for all 60 seconds and wakes zero times."></div>
+      <p class="note">Every keep-awake app holds a macOS power assertion. The popular Caffeine app takes an 8-second one every 10 seconds. Marathon takes one and keeps it.</p>
+    </div>
+  </div>
+</header>
+
+<section class="band" id="why">
+  <div class="in">
+    <h2>Keep awake should mean keep awake.</h2>
+    <div class="grid why">
+      <div><h3><span class="num">1</span>It actually holds on.</h3><p>One power assertion for the whole session. No 8-second leases, no 2-second gaps. Your idle timer is measured in minutes, so the gap rarely bites. Rarely isn't never, and it isn't what you asked for.</p></div>
+      <div><h3><span class="num">2</span>It does nothing, efficiently.</h3><p>No polling loop and no timer ticking every few seconds. Between "on" and the deadline, Marathon wakes up exactly zero times.</p></div>
+      <div><h3><span class="num">3</span>Timers tell real time.</h3><p>Set two hours, close the lid for three, and it ends when you open it. It does not quietly add the nap back on.</p></div>
+      <div><h3><span class="num">4</span>It can't get stuck.</h3><p>If Marathon crashes, macOS drops its hold. Your Mac will never be trapped awake by a dead app.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="cli">
+  <div class="in split">
+    <div>
+      <h2>Wrap the long thing.</h2>
+      <p>Put <code>marathon --</code> in front of any command. The Mac stays up while it runs, lets go when it ends, and hands back the exit code like nothing happened.</p>
+      <p>Builds, backups, a 40 GB download, or the AI agent that is about to think for an hour. Your agent can run it too: it is one line, and <code>status --json</code> tells it what is going on.</p>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon -s -- ./backup.sh
+<span class="c">  …backup runs, screen may sleep, Mac may not…</span>
+<span class="p">$</span> echo $?
+<span class="ok">0</span>
+<span class="p">$</span> marathon on until 6pm
+<span class="ok">On (Mac and screen stay awake): 3h 12m left,
+until 18:00. Held by the Marathon menu bar app.</span>
+<span class="p">$</span> marathon status --json
+{ "active": true, "remaining_secs": 11520, … }
+<span class="p">$</span> marathon off
+<span class="ok">Off: your Mac sleeps normally.</span></pre></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="in">
+    <h2>A shoe, a runner, a stopwatch.</h2>
+    <p>Click the menu bar icon to turn it on or off. Right-click for timers, "let the screen sleep", and start at login. The app and the command share one session, so either can turn it off.</p>
+    <div class="icons" id="icons"></div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="in">
+    <h2>What it does not do.</h2>
+    <ul class="nots">
+      <li><b>No jiggling your mouse.</b><span>Marathon keeps the Mac awake. It does not pretend you are at your desk.</span></li>
+      <li><b>No account, no telemetry, no network.</b><span>It talks to macOS and to a socket only you can open.</span></li>
+      <li><b>No closed-lid tricks, yet.</b><span>Close the lid and macOS sleeps, as Apple intends. Plug in a display if you need clamshell.</span></li>
+      <li><b>No Intel build, yet.</b><span>macOS 14 or later on Apple Silicon. It is open source, so a pull request could change that.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="install">
+  <div class="in split">
+    <div>
+      <h2>Install in about a minute.</h2>
+      <p>No download yet, so you build it. You need Rust, the Xcode Command Line Tools, <code>just</code> and <code>librsvg</code>. Then three lines, and it lands in <code>~/Applications</code> with the CLI linked into <code>~/.local/bin</code>.</p>
+      <p>Prefer to check first? It is a few thousand lines of Rust. <code>unsafe</code> lives in exactly two crates, the ones that talk to macOS.</p>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> brew install just librsvg
+<span class="p">$</span> git clone https://github.com/abe238/marathon
+<span class="p">$</span> cd marathon && just install
+<span class="ok">installed ~/Applications/Marathon.app</span></pre></div>
+  </div>
+</section>
+
+<section class="band alt">
+  <div class="in">
+    <h2>Questions.</h2>
+    <details><summary>How is this different from <code>caffeinate</code>?</summary><p>Same idea, and Marathon holds the same kind of assertion. It adds a menu bar icon, clock-time deadlines ("until 6pm"), one shared session for app and terminal, and a status you can ask for.</p></details>
+    <details><summary>How do I check it is really holding?</summary><p>Run <code>pmset -g assertions</code>. You will see one Marathon assertion, and it will still be the same one an hour later.</p></details>
+    <details><summary>Does it use battery?</summary><p>Marathon itself wakes zero times while on. Keeping the Mac awake uses power, of course; that is the point. Use <code>-s</code> to let the screen sleep and save most of it.</p></details>
+    <details><summary>Why Rust?</summary><p>A small, fast binary with no runtime, and a compiler that keeps the 3 a.m. bugs out. The core logic is plain Rust and is tested on any OS.</p></details>
+  </div>
+</section>
+
+<div class="tape" aria-hidden="true"></div>
+<section class="band finish">
+  <div class="in row">
+    <h2 style="margin:0">Go the distance.</h2>
+    <div class="btns" style="margin:0"><a class="btn w" href="https://github.com/abe238/marathon">Get Marathon on GitHub</a></div>
+  </div>
+</section>
+
+<footer class="band" style="padding-block:24px">
+  <div class="in"><span>Made by <a href="https://github.com/abe238">abe238</a>. Apache 2.0.</span><span>Marathon is not affiliated with Caffeine or Apple.</span></div>
+</footer>
+
+<script>
+{
+const RUN = '<circle cx="15.2" cy="4.3" r="2.1" fill="currentColor" stroke="none"/><path d="M14.2 7.4 L11.4 13 M13.6 8.3 L10.4 9.6 L8.6 8 M13.6 8.3 L16.4 10.6 L18.6 9.4 M11.4 13 L14.6 15.4 L13.8 20.2 M11.4 13 L9.4 16.4 L5.6 17"/>';
+const SHOE = '<path d="M3.5 16.6 V15.2 C3.5 14.3 4.2 13.6 5.1 13.5 L8.6 13 L10.4 9.6 C10.8 8.9 11.8 8.8 12.3 9.4 L13.6 11 C14.8 12.3 16.7 12.9 18.6 13.3 C19.9 13.6 20.6 14.6 20.6 15.8 V16.6 Z"/><path d="M3.2 19.4 H20.8"/><path d="M11.5 11.7 L12.6 11 M12.7 12.8 L13.9 12.1" stroke-width="1.4"/>';
+const WATCH = '<circle cx="12" cy="13.6" r="7.4" opacity=".28"/><circle cx="12" cy="13.6" r="7.4" pathLength="100" stroke-dasharray="62 100" transform="rotate(-90 12 13.6)"/><path d="M10 2.8 H14 M12 2.8 V5.6 M18.3 6.3 L19.5 5.1"/><circle cx="12" cy="13.6" r="1.6" fill="currentColor" stroke="none"/>';
+const ico = (g, s) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${g}</svg>`;
+const icons = [[SHOE, '', 'Off', 'Your Mac sleeps like normal.'], [RUN, '', 'On', 'No finish line.'], [WATCH, '1:05', 'On, with a timer', 'Time left sits beside it.']];
+document.getElementById('icons').innerHTML = icons.map(([g, t, b, s]) => `<div class="ic"><div class="mb">${ico(g, 30)}${t}</div><b>${b}</b><span>${s}</span></div>`).join('');
+
+const el = document.getElementById('lanes');
+const draw = () => {
+  const W = el.clientWidth, H = el.clientHeight, narrow = W < 560;
+  const L = narrow ? 0 : 220, R = 8, T = narrow ? 26 : 22, laneH = (H - T - 40) / 2;
+  const x = s => L + (W - L - R) * s / 60;
+  const lanes = [
+    { name: 'Caffeine', sub: 'holds 48 of 60 s, wakes 6×', segs: [0, 10, 20, 30, 40, 50].map(s => [s, s + 8]), wakes: [0, 10, 20, 30, 40, 50] },
+    { name: 'Marathon', sub: 'holds 60 of 60 s, wakes 0×', segs: [[0, 60]], wakes: [] }
+  ];
+  let o = '';
+  o += `<rect x="0" y="${T - 6}" width="${W}" height="${laneH * 2 + 12}" fill="rgba(0,0,0,.14)" rx="6"/>`;
+  [0, 1, 2].forEach(i => { o += `<line x1="0" x2="${W}" y1="${T - 6 + i * (laneH + 6)}" y2="${T - 6 + i * (laneH + 6)}" stroke="rgba(255,255,255,.55)" stroke-width="2"/>`; });
+  lanes.forEach((ln, i) => {
+    const y0 = T + i * (laneH + 6), cy = y0 + laneH / 2 - 3;
+    const ly = narrow ? y0 + 14 : cy - 4;
+    o += `<text x="${narrow ? 8 : 10}" y="${ly}" style="font-size:${narrow ? 14 : 17}px;font-weight:700">${ln.name}<tspan dx="8" style="font-weight:500;opacity:.85;font-size:14px">${narrow ? ln.sub : ''}</tspan></text>`;
+    if (!narrow) o += `<text x="10" y="${cy + 16}" style="font-weight:500;opacity:.85">${ln.sub}</text>`;
+    const by = narrow ? cy + 8 : cy, bh = Math.min(22, laneH * .3);
+    ln.segs.forEach(([a, b]) => { o += `<rect x="${x(a) + 1}" y="${by - bh / 2}" width="${Math.max(2, x(b) - x(a) - 2)}" height="${bh}" rx="${bh / 2}" fill="${i ? '#fff' : 'rgba(255,255,255,.62)'}"/>`; });
+    if (i === 0) [8, 18, 28, 38, 48, 58].forEach(s => { o += `<rect x="${x(s) + 1}" y="${by - bh / 2}" width="${x(s + 2) - x(s) - 2}" height="${bh}" rx="3" fill="none" stroke="#ffd60a" stroke-width="2" stroke-dasharray="3 3"/>`; });
+    ln.wakes.forEach(s => { o += `<path d="M${x(s) + 1} ${by - bh / 2 - 12} v8" stroke="#ffd60a" stroke-width="3" stroke-linecap="round"/>`; });
+    if (i === 1) o += `<g class="runner" style="color:#141416"><g id="rn" transform="translate(${x(0)} ${by - bh / 2 - 2}) scale(1.2)"><g transform="translate(0 -21)" fill="none" stroke="#141416" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${RUN}</g></g></g>`;
+  });
+  const ay = T + laneH * 2 + 26;
+  const step = narrow ? 20 : 10;
+  for (let s = 0; s <= 60; s += step) o += `<text x="${x(s)}" y="${ay}" text-anchor="${s === 0 ? 'start' : s === 60 ? 'end' : 'middle'}" style="font-weight:500;opacity:.8">${s}s</text>`;
+  if (!narrow) o += `<text x="${x(30)}" y="${T - 10}" text-anchor="middle" style="font-weight:500;font-size:13px;opacity:.9"><tspan fill="#ffd60a">▮</tspan> yellow: gap with nothing held, and each wakeup to re-take it</text>`;
+  else o += `<text x="0" y="12" style="font-weight:500;font-size:13px;opacity:.9"><tspan fill="#ffd60a">▮</tspan> yellow: gaps and wakeups</text>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${o}</svg>`;
+  const rn = el.querySelector('#rn');
+  if (rn && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const base = rn.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\)/), y = base[2], x0 = +base[1], x1 = x(60) - 22;
+    let t0 = performance.now();
+    const tick = now => { if (!rn.isConnected) return; const p = ((now - t0) / 9000) % 1; rn.setAttribute('transform', `translate(${x0 + (x1 - x0) * p} ${y}) scale(1.2)`); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+};
+const ro = new ResizeObserver(draw); ro.observe(el);
+}
+</script>
+</body>
+</html>

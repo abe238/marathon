@@ -1,0 +1,10 @@
+# Marathon
+
+> Keep a Mac awake from the menu bar or the command line. Rust, macOS 14+, Apple Silicon, Apache 2.0.
+
+- Source: https://github.com/abe238/marathon
+- `marathon on [FOR]`: keep awake (FOR = 45m, 2h, 90, 17:30, until 6pm). Without FOR, until `marathon off`.
+- `marathon -- COMMAND`: keep awake only while COMMAND runs; returns its exit code. Use this around long agent runs, builds and backups.
+- `-s` / `--display-sleep-ok`: let the screen sleep, keep the system awake.
+- `marathon status --json`: machine-readable state.
+- `marathon off`, `marathon toggle`.
