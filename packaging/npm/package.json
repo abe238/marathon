@@ -1,0 +1,15 @@
+{
+  "name": "marathon-mac",
+  "version": "0.1.0",
+  "description": "Keep your Mac awake while AI agents and local models work. The marathon command, prebuilt.",
+  "homepage": "https://marathon.abediaz.ai",
+  "repository": { "type": "git", "url": "git+https://github.com/abe238/marathon.git" },
+  "license": "Apache-2.0",
+  "keywords": ["macos", "caffeinate", "keep-awake", "sleep", "ai-agents", "claude-code", "codex", "cli"],
+  "bin": { "marathon": "bin/marathon.js" },
+  "scripts": { "postinstall": "node install.js" },
+  "files": ["bin", "install.js"],
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "engines": { "node": ">=18" }
+}

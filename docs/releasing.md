@@ -1,0 +1,19 @@
+# Releasing
+
+Run on the Mac that builds Marathon, from a clean `main`. The repo must be public so the
+release downloads work for everyone.
+
+1. Bump `version` in `Cargo.toml` (and nothing else; the recipes copy it everywhere).
+2. `just release`: builds and signs `Marathon.app`, uploads
+   `Marathon-macos-arm64.tar.gz` and its `.sha256` to a GitHub release `vX.Y.Z`, and writes
+   `dist/marathon.rb`.
+3. Homebrew: copy `dist/marathon.rb` to `Formula/marathon.rb` in `abe238/homebrew-tap`.
+4. `just publish-crates` (crates.io, `cargo install marathon-cli`).
+5. `just publish-npm` (npm, `npx marathon-mac`).
+6. `just publish-pypi` (PyPI, `uvx marathon-mac`).
+7. The site serves `site/install.sh`; it always fetches the latest release, so it needs no
+   change.
+
+Every installer downloads the same release file and checks its SHA-256 before using it.
+Names: `marathon-cli` on crates.io (plain `marathon` is taken), `marathon-mac` on npm and
+PyPI (`marathon` and `marathon-cli` are taken there).

@@ -1,0 +1,53 @@
+#!/bin/sh
+# Install Marathon: the menu bar app in ~/Applications and the `marathon`
+# command in ~/.local/bin.
+#
+#   curl -fsSL https://marathon.abediaz.ai/install.sh | sh
+#
+# Set MARATHON_VERSION=0.1.0 to pin a version.
+set -eu
+
+repo="abe238/marathon"
+asset="Marathon-macos-arm64.tar.gz"
+if [ -n "${MARATHON_VERSION:-}" ]; then
+  url="https://github.com/$repo/releases/download/v$MARATHON_VERSION/$asset"
+else
+  url="https://github.com/$repo/releases/latest/download/$asset"
+fi
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'marathon install: %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = Darwin ] || die "Marathon is a Mac app. Nice try."
+[ "$(uname -m)" = arm64 ] || die "Marathon needs an Apple Silicon Mac (for now)."
+major=$(sw_vers -productVersion | cut -d. -f1)
+[ "$major" -ge 14 ] || die "Marathon needs macOS 14 or later. You have $(sw_vers -productVersion)."
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+say "Downloading Marathon..."
+curl -fsSL "$url" -o "$tmp/$asset" || die "download failed: $url"
+curl -fsSL "$url.sha256" -o "$tmp/$asset.sha256" || die "checksum download failed"
+want=$(tr -d ' \n' < "$tmp/$asset.sha256")
+got=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
+[ "$want" = "$got" ] || die "checksum mismatch (expected $want, got $got)"
+
+tar -xzf "$tmp/$asset" -C "$tmp"
+[ -d "$tmp/Marathon.app" ] || die "the download did not contain Marathon.app"
+
+osascript -e 'quit app id "com.github.abe238.marathon"' >/dev/null 2>&1 || true
+pkill -x Marathon >/dev/null 2>&1 || true
+
+mkdir -p "$HOME/Applications" "$HOME/.local/bin"
+rm -rf "$HOME/Applications/Marathon.app"
+mv "$tmp/Marathon.app" "$HOME/Applications/Marathon.app"
+ln -sf "$HOME/Applications/Marathon.app/Contents/Helpers/marathon" "$HOME/.local/bin/marathon"
+open "$HOME/Applications/Marathon.app"
+
+say "Installed. Look for the shoe in your menu bar."
+case ":$PATH:" in
+  *":$HOME/.local/bin:"*) say "Try: marathon ai" ;;
+  *) say "Add ~/.local/bin to your PATH to use the command:"
+     say "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc" ;;
+esac

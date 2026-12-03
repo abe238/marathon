@@ -1,10 +1,14 @@
 [package]
 name = "marathon-cli"
-description = "The `marathon` command"
+description = "Keep your Mac awake while AI agents and local models work. The `marathon` command."
+keywords = ["macos", "caffeinate", "sleep", "ai-agents", "cli"]
+categories = ["command-line-utilities"]
+readme = "../../README.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 
 [[bin]]
