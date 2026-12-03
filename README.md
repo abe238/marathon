@@ -19,9 +19,9 @@ marathon on 2h                            # or just: stay up for two hours
 ## Why Marathon
 
 **1. It keeps running while your AI does.**
-Turn on **AI-aware mode** and Marathon watches for Claude Code, Codex, Cursor, Gemini CLI,
-Grok, opencode, pi, Aider and friends, plus local models in Ollama, LM Studio, llama.cpp, MLX,
-oMLX and vLLM. It stays awake while they're actually working, not just open, and lets your
+Tick **AI agents** and Marathon watches for Claude Code, Codex, Cursor, Gemini CLI, Grok,
+opencode, pi, Aider and friends. Tick **Local AI** for models in Ollama, LM Studio, llama.cpp,
+MLX, oMLX and vLLM. Each covers its whole list, including tools you install later. It stays awake while they're actually working, not just open, and lets your
 Mac sleep after 15 quiet minutes. Zero config, zero prompts.
 Just one run? Put `marathon --` in front of it: Claude Code, a 70B model download, an eval,
 a build. Your Mac stays up until it's done.
@@ -35,7 +35,8 @@ A crash releases the hold, then Marathon is back in seconds with the same sessio
 ## The menu bar
 
 Click the icon to turn it on or off. Right-click for the rest: timers, "let the screen
-sleep", AI-aware mode, start at login, and triggers.
+sleep", AI agents and Local AI, start at login, and triggers (pick apps straight from your
+Applications folder).
 
 | Icon | Means |
 |---|---|
