@@ -149,19 +149,27 @@ fn parse_clock(s: &str) -> Option<Time> {
 
 /// A deadline as a local 24-hour clock time, e.g. `17:30`.
 pub fn format_clock(at: Timestamp, tz: &TimeZone) -> String {
-    tz.to_datetime(at).strftime("%H:%M").to_string()
+    format_time(tz.to_datetime(at).time())
+}
+
+/// A time of day on the 24-hour clock, e.g. `09:00`.
+pub fn format_time(t: jiff::civil::Time) -> String {
+    t.strftime("%H:%M").to_string()
 }
 
 /// Short human form of what is left: `2h 05m`, `14m`, `45s`.
+/// Minutes round up, like the menu bar countdown, so `on 2m` reads "2m".
 pub fn format_remaining(d: Duration) -> String {
     let secs = d.as_secs();
-    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if secs < 60 {
+        return format!("{secs}s");
+    }
+    let minutes = secs.div_ceil(60);
+    let (h, m) = (minutes / 60, minutes % 60);
     if h > 0 {
         format!("{h}h {m:02}m")
-    } else if m > 0 {
-        format!("{m}m")
     } else {
-        format!("{s}s")
+        format!("{m}m")
     }
 }
 
@@ -245,5 +253,7 @@ mod tests {
         assert_eq!(format_remaining(Duration::from_secs(7500)), "2h 05m");
         assert_eq!(format_remaining(Duration::from_secs(840)), "14m");
         assert_eq!(format_remaining(Duration::from_secs(45)), "45s");
+        assert_eq!(format_remaining(Duration::from_secs(119)), "2m");
+        assert_eq!(format_remaining(Duration::from_secs(3599)), "1h 00m");
     }
 }

@@ -1,9 +1,11 @@
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
 use marathon_core::protocol::{Holder, Reply, Request, Status};
-use marathon_core::{Keeper, RuleHold, Session, TimeZone, Timestamp, format_clock};
+use marathon_core::rules::Verdict;
+use marathon_core::{Keeper, Mode, Session, TimeZone, Timestamp, format_clock};
 use marathon_power::Assertion;
 
 /// Called with the new status after every change, outside the engine lock.
@@ -64,9 +66,9 @@ impl Engine {
         }
     }
 
-    /// Applies the latest trigger verdict (`None`: no trigger applies).
-    pub fn set_rule(&self, rule: Option<RuleHold>) -> io::Result<Status> {
-        self.update(|k, _| k.set_rule(rule))
+    /// Applies the triggers' latest verdict; a trigger holds in `mode`.
+    pub fn apply(&self, verdict: Verdict, mode: Mode) -> io::Result<Status> {
+        self.update(|k, _| k.apply(verdict, mode))
     }
 
     /// Answers one IPC request.
@@ -81,12 +83,11 @@ impl Engine {
                     let mut before = None;
                     let _ = self.update(|k, _| {
                         before = k.session().cloned();
-                        k.stop()
+                        k.end_session()
                     });
                     let mut status = self.status();
                     status.active = before.is_some();
                     status.session = before;
-                    status.paused_trigger = None;
                     Ok(status)
                 }
             },
@@ -139,16 +140,24 @@ impl Engine {
     /// wakes up in between. A timer left over from a replaced session just
     /// finds nothing to expire.
     fn arm_deadline(&self, until: Timestamp, now: Timestamp) {
-        let delta = i64::try_from(until.duration_since(now).as_nanos())
-            .unwrap_or(i64::MAX)
-            .max(0);
-        let when = DispatchTime::WALLTIME_NOW.time(delta);
+        let when = walltime_at(until, now);
         let queue = DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
             DispatchQoS::Utility,
         ));
         let engine = self.clone();
         let _ = queue.after(when, move || engine.expire(until));
     }
+}
+
+/// A wall-clock dispatch time `d` from now; it keeps counting while the
+/// Mac sleeps.
+pub fn walltime_in(d: Duration) -> DispatchTime {
+    DispatchTime::WALLTIME_NOW.time(i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
+}
+
+/// The wall-clock dispatch time for `at` (right away if it has passed).
+pub fn walltime_at(at: Timestamp, now: Timestamp) -> DispatchTime {
+    walltime_in(Duration::try_from(at.duration_since(now)).unwrap_or(Duration::ZERO))
 }
 
 impl Inner {
@@ -166,7 +175,7 @@ impl State {
             None => None,
             Some(mode) => Some(Assertion::new(
                 mode.assertion_type(),
-                &assertion_name(&self.keeper),
+                &assertion_name(mode, &self.keeper),
             )?),
         };
         Ok(())
@@ -175,28 +184,25 @@ impl State {
 
 /// The name shown by `pmset -g assertions`, e.g. "Marathon (cli): Mac
 /// stays awake, screen may turn off, until 17:30".
-fn assertion_name(k: &Keeper) -> String {
-    let mode = k.wanted().unwrap_or_default().describe();
-    match (k.session(), k.rule()) {
-        (Some(s), rule) => {
-            let until = match s.until {
-                Some(u) => format!("until {}", format_clock(u, &TimeZone::system())),
-                None => "no end time".into(),
-            };
-            let also = rule.map_or(String::new(), |r| format!(", and while {}", r.reason));
-            format!("Marathon ({}): {mode}, {until}{also}", s.source)
-        }
-        (None, Some(r)) => format!("Marathon (trigger): {mode} while {}", r.reason),
-        (None, None) => "Marathon".into(),
-    }
+fn assertion_name(mode: Mode, k: &Keeper) -> String {
+    let mode = mode.describe();
+    let reason = k.rule().map(|r| r.reason());
+    let Some(s) = k.session() else {
+        let reason = reason.unwrap_or_default();
+        return format!("Marathon (trigger): {mode} while {reason}");
+    };
+    let until = match s.until {
+        Some(u) => format!("until {}", format_clock(u, &TimeZone::system())),
+        None => "no end time".into(),
+    };
+    let also = reason.map_or(String::new(), |r| format!(", and while {r}"));
+    format!("Marathon ({}): {mode}, {until}{also}", s.source)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use marathon_core::Mode;
     use std::sync::mpsc;
-    use std::time::Duration;
 
     fn engine() -> (Engine, mpsc::Receiver<Status>) {
         let (tx, rx) = mpsc::channel();
@@ -302,21 +308,18 @@ mod tests {
             now,
         );
         assert_eq!(
-            assertion_name(&k),
+            assertion_name(k.wanted().unwrap(), &k),
             "Marathon (cli): Mac stays awake, screen may turn off, no end time"
         );
-        k.set_rule(Some(RuleHold {
-            mode: Mode::System,
-            reason: "Xcode is running".into(),
-        }));
-        assert!(assertion_name(&k).ends_with(", and while Xcode is running"));
+        k.apply(Verdict::Hold(vec!["Xcode is running".into()]), Mode::System);
+        assert!(assertion_name(k.wanted().unwrap(), &k).ends_with(", and while Xcode is running"));
         k.stop();
-        k.set_rule(Some(RuleHold {
-            mode: Mode::Display,
-            reason: "on the power adapter".into(),
-        }));
+        k.apply(
+            Verdict::Hold(vec!["on the power adapter".into()]),
+            Mode::Display,
+        );
         assert_eq!(
-            assertion_name(&k),
+            assertion_name(k.wanted().unwrap(), &k),
             "Marathon (trigger): Mac and screen stay awake while on the power adapter"
         );
     }
@@ -324,13 +327,8 @@ mod tests {
     #[test]
     fn trigger_holds_an_assertion_and_off_pauses_it() {
         let (e, _rx) = engine();
-        let hold = || {
-            Some(RuleHold {
-                mode: Mode::System,
-                reason: "Zoom is running".into(),
-            })
-        };
-        let s = e.set_rule(hold()).unwrap();
+        let hold = || e.apply(Verdict::Hold(vec!["Zoom is running".into()]), Mode::System);
+        let s = hold().unwrap();
         assert!(s.active);
         assert_eq!(s.trigger.as_deref(), Some("Zoom is running"));
         assert!(e.lock().held.is_some());
@@ -338,6 +336,6 @@ mod tests {
         assert!(!s.active);
         assert_eq!(s.paused_trigger.as_deref(), Some("Zoom is running"));
         assert!(e.lock().held.is_none());
-        assert!(!e.set_rule(hold()).unwrap().active);
+        assert!(!hold().unwrap().active);
     }
 }

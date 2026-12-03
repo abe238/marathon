@@ -2,10 +2,10 @@
 //! and when to stop to save the battery. Pure logic over a snapshot of the
 //! world, so every rule tests without a Mac.
 
-use jiff::civil::{DateTime, Time, Weekday};
+use jiff::civil::{DateTime, Time, Weekday, time};
 use serde::{Deserialize, Serialize};
 
-use crate::Mode;
+use crate::format_time;
 
 /// The user's triggers. Stored as JSON; every field is optional on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -21,8 +21,8 @@ pub struct Rules {
     pub schedule: Option<Schedule>,
     /// On battery, stop everything once the charge falls below this percent.
     pub stop_below_battery: Option<u8>,
-    /// What a trigger keeps awake.
-    pub mode: Mode,
+    /// Stay awake while AI agents or local models are working.
+    pub ai_aware: bool,
 }
 
 /// Days and hours, e.g. weekdays 09:00 to 18:00. An end at or before the
@@ -75,14 +75,17 @@ pub struct World {
     /// Battery charge in percent, or `None` without a battery.
     pub battery: Option<u8>,
     pub external_display: bool,
+    /// Whether AI-aware mode sees an agent or model at work.
+    pub ai_working: bool,
     /// Local wall-clock time.
     pub now: DateTime,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
-    /// A trigger wants the Mac awake, for this reason ("Xcode is running").
-    Hold(String),
+    /// Triggers want the Mac awake, for these reasons ("Xcode is running"),
+    /// in the order the rules are listed. Never empty.
+    Hold(Vec<String>),
     /// No trigger applies.
     Idle,
     /// On battery below the threshold: stop everything.
@@ -96,29 +99,69 @@ impl Rules {
         {
             return Verdict::BatteryLow(pct);
         }
-        if let Some(app) = self.apps.iter().find(|want| {
-            w.running_apps
-                .iter()
-                .any(|running| running.eq_ignore_ascii_case(want.trim()))
-        }) {
-            return Verdict::Hold(format!("{} is running", app.trim()));
+        let mut reasons: Vec<String> = self
+            .apps
+            .iter()
+            .filter(|want| w.running_apps.iter().any(|r| matches_app(want, r)))
+            .map(|app| format!("{} is running", app.trim()))
+            .collect();
+        if self.ai_aware && w.ai_working {
+            // One steady reason, so turning off pauses AI-aware mode as a
+            // whole, whichever tool is busy next.
+            reasons.push(AI_REASON.into());
         }
         if self.on_ac_power && w.on_ac_power {
-            return Verdict::Hold("on the power adapter".into());
+            reasons.push("on the power adapter".into());
         }
         if self.external_display && w.external_display {
-            return Verdict::Hold("an external display is connected".into());
+            reasons.push("an external display is connected".into());
         }
         if let Some(s) = &self.schedule
             && s.contains(w.now)
         {
-            return Verdict::Hold(format!("scheduled {}", s.describe()));
+            reasons.push(format!("scheduled {}", s.describe()));
         }
-        Verdict::Idle
+        if reasons.is_empty() {
+            Verdict::Idle
+        } else {
+            Verdict::Hold(reasons)
+        }
     }
 }
 
+/// The trigger reason while AI-aware mode holds.
+pub const AI_REASON: &str = "AI is working";
+
+impl Rules {
+    /// The battery level the Triggers window suggests: low enough that
+    /// Marathon only steps in to save the last of the charge.
+    pub const SUGGESTED_BATTERY_STOP: u8 = 5;
+
+    /// Whether a running app, by name or bundle id, is one a rule watches.
+    pub fn watches_app(&self, running: &str) -> bool {
+        self.apps.iter().any(|want| matches_app(want, running))
+    }
+
+    /// Whether any rule reads the power source or battery.
+    pub fn watches_power(&self) -> bool {
+        self.on_ac_power || self.stop_below_battery.is_some()
+    }
+}
+
+fn matches_app(want: &str, running: &str) -> bool {
+    running.eq_ignore_ascii_case(want.trim())
+}
+
 impl Schedule {
+    /// Weekdays, 09:00 to 18:00.
+    pub fn workday() -> Schedule {
+        Schedule {
+            days: Day::ALL[..5].to_vec(),
+            start: time(9, 0, 0, 0),
+            end: time(18, 0, 0, 0),
+        }
+    }
+
     fn overnight(&self) -> bool {
         self.end <= self.start
     }
@@ -162,8 +205,8 @@ impl Schedule {
         };
         format!(
             "{days} {}–{}",
-            self.start.strftime("%H:%M"),
-            self.end.strftime("%H:%M")
+            format_time(self.start),
+            format_time(self.end)
         )
     }
 }
@@ -176,12 +219,8 @@ mod tests {
         s.parse().unwrap()
     }
 
-    fn workday() -> Schedule {
-        Schedule {
-            days: Day::ALL[..5].to_vec(),
-            start: "09:00".parse().unwrap(),
-            end: "18:00".parse().unwrap(),
-        }
+    fn hold(reasons: &[&str]) -> Verdict {
+        Verdict::Hold(reasons.iter().map(|r| r.to_string()).collect())
     }
 
     fn world() -> World {
@@ -205,9 +244,15 @@ mod tests {
         let mut w = world();
         assert_eq!(rules.evaluate(&w), Verdict::Idle);
         w.running_apps = vec!["Xcode".into(), "com.apple.dt.Xcode".into()];
-        assert_eq!(rules.evaluate(&w), Verdict::Hold("xcode is running".into()));
+        assert_eq!(rules.evaluate(&w), hold(&["xcode is running"]));
         w.running_apps = vec!["com.apple.keynote".into()];
         assert!(matches!(rules.evaluate(&w), Verdict::Hold(_)));
+    }
+
+    #[test]
+    fn suggested_battery_stop_is_low() {
+        assert_eq!(Rules::SUGGESTED_BATTERY_STOP, 5);
+        assert_eq!(Rules::default().stop_below_battery, None);
     }
 
     #[test]
@@ -222,12 +267,12 @@ mod tests {
         w.external_display = true;
         assert_eq!(
             rules.evaluate(&w),
-            Verdict::Hold("an external display is connected".into())
+            hold(&["an external display is connected"])
         );
         w.on_ac_power = true;
         assert_eq!(
             rules.evaluate(&w),
-            Verdict::Hold("on the power adapter".into())
+            hold(&["on the power adapter", "an external display is connected"])
         );
     }
 
@@ -255,7 +300,7 @@ mod tests {
 
     #[test]
     fn schedule_hours_and_days() {
-        let s = workday();
+        let s = Schedule::workday();
         assert!(s.contains(dt("2026-12-03T09:00"))); // Thu
         assert!(s.contains(dt("2026-12-03T17:59")));
         assert!(!s.contains(dt("2026-12-03T18:00")));
@@ -279,7 +324,7 @@ mod tests {
 
     #[test]
     fn next_edge_finds_the_next_boundary() {
-        let s = workday();
+        let s = Schedule::workday();
         assert_eq!(
             s.next_edge(dt("2026-12-03T12:00")),
             Some(dt("2026-12-03T18:00"))
@@ -290,7 +335,7 @@ mod tests {
         );
         let none = Schedule {
             days: vec![],
-            ..workday()
+            ..Schedule::workday()
         };
         assert_eq!(none.next_edge(dt("2026-12-03T12:00")), None);
     }
@@ -299,9 +344,9 @@ mod tests {
     fn rules_json_is_forgiving() {
         let r: Rules = serde_json::from_str(r#"{"apps":["Zoom"]}"#).unwrap();
         assert_eq!(r.apps, vec!["Zoom"]);
-        assert_eq!(r.mode, Mode::Display);
+        assert!(r.watches_app("zoom") && !r.watches_power());
         let full = Rules {
-            schedule: Some(workday()),
+            schedule: Some(Schedule::workday()),
             stop_below_battery: Some(20),
             ..r
         };

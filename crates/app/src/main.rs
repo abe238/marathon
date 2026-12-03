@@ -7,15 +7,18 @@ mod settings;
 mod triggers;
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::ffi::c_void;
 use std::io;
 use std::time::Duration;
 
-use dispatch2::{DispatchQueue, DispatchTime};
+use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
+use marathon_core::ai;
 use marathon_core::protocol::{Holder, Request, Status};
-use marathon_core::rules::{Rules, Verdict};
-use marathon_core::{RuleHold, TimeZone, Timestamp, Until};
-use marathon_engine::Engine;
+use marathon_core::rules::{AI_REASON, Rules};
+use marathon_core::{TimeZone, Timestamp, Until};
 use marathon_engine::ipc::Server;
+use marathon_engine::{Engine, store, walltime_at, walltime_in};
+use marathon_sensors::activity;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{DefinedClass, MainThreadOnly, define_class, msg_send, sel};
@@ -23,11 +26,11 @@ use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSCellImagePosition, NSControlStateValueOff,
     NSControlStateValueOn, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
     NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWorkspace,
-    NSWorkspaceDidLaunchApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
     NSWorkspaceDidWakeNotification,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSNotification, NSObject, NSObjectProtocol, NSString, ns_string,
+    MainThreadMarker, NSKeyValueObservingOptions, NSNotification, NSObject,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSString, ns_string,
 };
 
 use prefs::Prefs;
@@ -47,15 +50,21 @@ struct Ivars {
     icons: Icons,
     /// Bumped on every refresh so stale countdown ticks do nothing.
     tick: Cell<u64>,
-    /// Something to tell the user (a failed turn-on, a battery stop),
-    /// shown atop the menu until the next toggle.
+    /// Why the last attempt to turn on failed, shown until the next change.
     error: RefCell<Option<String>>,
+    /// Why a trigger couldn't hold, until the next evaluation.
+    trigger_error: RefCell<Option<String>>,
     rules: RefCell<Rules>,
-    /// Whether the last verdict was a battery stop, so it acts once.
-    battery_low: Cell<bool>,
-    /// Bumped on every evaluation so stale schedule timers do nothing.
-    schedule_tick: Cell<u64>,
+    /// The schedule edge a timer is armed for; other timers do nothing.
+    schedule_edge: Cell<Option<Timestamp>>,
+    /// Whether an evaluation is queued, so bursts of events run one.
+    evaluation_queued: Cell<bool>,
     prefs: RefCell<Option<Prefs>>,
+    /// AI-aware mode: the activity tracker, why it holds, and a generation
+    /// counter so samples from before a restart do nothing.
+    ai: RefCell<ai::Watch>,
+    ai_working: RefCell<Option<String>>,
+    ai_tick: Cell<u64>,
 }
 
 define_class!(
@@ -99,9 +108,25 @@ define_class!(
         #[unsafe(method(toggleScreen:))]
         fn toggle_screen(&self, _sender: &NSMenuItem) {
             settings::flip_let_screen_sleep();
-            // Apply the new mode to a running session, keeping its end time.
+            // Apply the new mode to a running session, keeping its end time,
+            // and to a trigger hold.
             if let Some(s) = self.engine().status().session {
                 self.start(s.until);
+            }
+            self.evaluate();
+        }
+
+        #[unsafe(method(toggleAI:))]
+        fn toggle_ai(&self, _sender: &NSMenuItem) {
+            let mut rules = self.ivars().rules.borrow().clone();
+            rules.ai_aware = !rules.ai_aware;
+            // An open Triggers window shows the change, so its Save keeps it.
+            if let Some(p) = self.ivars().prefs.borrow().as_ref() {
+                p.set_ai_aware(rules.ai_aware);
+            }
+            if let Err(e) = self.set_rules(rules) {
+                *self.ivars().error.borrow_mut() = Some(format!("Couldn't save the setting: {e}"));
+                self.refresh();
             }
         }
 
@@ -126,7 +151,12 @@ define_class!(
         fn open_triggers(&self, _sender: &NSMenuItem) {
             let mtm = self.mtm();
             let mut prefs = self.ivars().prefs.borrow_mut();
-            let p = prefs.get_or_insert_with(|| Prefs::open(&self.ivars().rules.borrow(), self, mtm));
+            // A window closed with its close button is rebuilt from the
+            // saved rules, so abandoned edits are gone.
+            if !prefs.as_ref().is_some_and(|p| p.window.isVisible()) {
+                *prefs = Some(Prefs::open(&self.ivars().rules.borrow(), self, mtm));
+            }
+            let Some(p) = prefs.as_ref() else { return };
             let app = NSApplication::sharedApplication(mtm);
             app.activate();
             p.window.makeKeyAndOrderFront(None);
@@ -144,23 +174,38 @@ define_class!(
                 }
                 None => return,
             };
-            if let Err(e) = triggers::save(&rules) {
-                *self.ivars().error.borrow_mut() = Some(format!("Couldn't save triggers: {e}"));
+            if let Err(e) = self.set_rules(rules) {
+                let problem = format!("Couldn't save the triggers: {e}");
+                if let Some(p) = self.ivars().prefs.borrow().as_ref() {
+                    p.problem.setStringValue(&NSString::from_str(&problem));
+                }
+                return;
             }
-            *self.ivars().rules.borrow_mut() = rules;
-            self.close_triggers();
-            self.evaluate();
+            self.close_triggers_soon();
         }
 
         #[unsafe(method(cancelTriggers:))]
         fn cancel_triggers(&self, _sender: Option<&AnyObject>) {
-            self.close_triggers();
+            self.close_triggers_soon();
         }
 
-        /// Any watched app launched or quit, or the Mac woke.
+        /// `runningApplications` changed: an app, including a background
+        /// one, launched or quit.
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observe_value(
+            &self,
+            _key_path: Option<&NSString>,
+            _object: Option<&AnyObject>,
+            _change: Option<&AnyObject>,
+            _context: *mut c_void,
+        ) {
+            evaluate_soon();
+        }
+
+        /// The Mac woke.
         #[unsafe(method(worldChanged:))]
         fn world_changed(&self, _note: &NSNotification) {
-            self.evaluate();
+            evaluate_soon();
         }
 
         #[unsafe(method(quit:))]
@@ -175,24 +220,37 @@ thread_local! {
     static CONTROLLER: OnceCell<Retained<Controller>> = const { OnceCell::new() };
 }
 
-/// Refreshes the controller on the main thread if `tick` is still current
-/// (or always, for `None`). Callable from any thread.
-fn refresh_on_main(tick: Option<u64>, after: Option<DispatchTime>) {
+/// Runs `f` with the controller on the main thread, right away or at
+/// `when`. Callable from any thread.
+fn on_main(when: Option<DispatchTime>, f: impl FnOnce(&Controller) + Send + 'static) {
     let work = move || {
         CONTROLLER.with(|c| {
-            if let Some(c) = c.get()
-                && tick.is_none_or(|t| t == c.ivars().tick.get())
-            {
-                c.refresh();
+            if let Some(c) = c.get() {
+                f(c);
             }
         });
     };
-    match after {
+    match when {
         Some(when) => {
             let _ = DispatchQueue::main().after(when, work);
         }
         None => DispatchQueue::main().exec_async(work),
     }
+}
+
+/// Re-evaluates the triggers soon; a burst of events (a display plugged
+/// in, several apps launching) runs one evaluation. Main thread only.
+fn evaluate_soon() {
+    CONTROLLER.with(|c| {
+        if let Some(c) = c.get()
+            && !c.ivars().evaluation_queued.replace(true)
+        {
+            on_main(Some(walltime_in(Duration::from_millis(100))), |c| {
+                c.ivars().evaluation_queued.set(false);
+                c.evaluate();
+            });
+        }
+    });
 }
 
 fn minutes_of(item: &NSMenuItem) -> u64 {
@@ -217,10 +275,14 @@ impl Controller {
             icons,
             tick: Cell::new(0),
             error: RefCell::new(None),
-            rules: RefCell::new(triggers::load()),
-            battery_low: Cell::new(false),
-            schedule_tick: Cell::new(0),
+            trigger_error: RefCell::new(None),
+            rules: RefCell::new(store::load(&store::rules_path())),
+            schedule_edge: Cell::new(None),
+            evaluation_queued: Cell::new(false),
             prefs: RefCell::new(None),
+            ai: RefCell::default(),
+            ai_working: RefCell::new(None),
+            ai_tick: Cell::new(0),
         });
         // SAFETY: NSObject's init has this signature.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -307,8 +369,11 @@ impl Controller {
         if let Some(left) = remaining {
             // Redraw just after the shown (rounded-up) minute changes.
             let wait = next_minute_change(left) + Duration::from_millis(50);
-            let nanos = i64::try_from(wait.as_nanos()).unwrap_or(i64::MAX);
-            refresh_on_main(Some(tick), Some(DispatchTime::WALLTIME_NOW.time(nanos)));
+            on_main(Some(walltime_in(wait)), move |c| {
+                if c.ivars().tick.get() == tick {
+                    c.refresh();
+                }
+            });
         }
     }
 
@@ -342,6 +407,15 @@ impl Controller {
         };
         menu.addItem(&self.item(&toggle_title, Some(sel!(toggle:))));
         menu.addItem(&self.presets("Keep Awake", sel!(keepFor:), None));
+        let ai = self.check(
+            "AI-Aware Mode",
+            sel!(toggleAI:),
+            self.ivars().rules.borrow().ai_aware,
+        );
+        ai.setToolTip(Some(ns_string!(
+            "Stay awake while AI agents (Claude Code, Codex, Cursor, \u{2026}) or local models (Ollama, MLX, LM Studio, \u{2026}) are working, and sleep 5 minutes after they stop."
+        )));
+        menu.addItem(&ai);
         menu.addItem(&NSMenuItem::separatorItem(mtm));
 
         let screen = self.check(
@@ -379,97 +453,138 @@ impl Controller {
     /// Runs the rules on the current world and applies the verdict, then
     /// arms a timer for the schedule's next start or end.
     fn evaluate(&self) {
-        let rules = self.ivars().rules.borrow().clone();
-        let world = triggers::world(&rules);
-        let verdict = rules.evaluate(&world);
-        let low = matches!(verdict, Verdict::BatteryLow(_));
-        let result = match verdict {
-            Verdict::Hold(reason) => self.engine().set_rule(Some(RuleHold {
-                mode: rules.mode,
-                reason,
-            })),
-            Verdict::Idle => self.engine().set_rule(None),
-            // Act once, when the charge first drops below the line, so the
-            // user can still turn Marathon on by hand afterwards.
-            Verdict::BatteryLow(pct) => {
-                if !self.ivars().battery_low.get() {
-                    self.engine().stop();
-                    *self.ivars().error.borrow_mut() =
-                        Some(format!("Turned off: battery at {pct}%"));
-                }
-                self.engine().set_rule(None)
-            }
-        };
-        self.ivars().battery_low.set(low);
-        if let Err(e) = result {
-            *self.ivars().error.borrow_mut() = Some(format!("A trigger couldn't turn on: {e}"));
-        }
+        let rules = self.ivars().rules.borrow();
+        let world = triggers::world(&rules, self.ivars().ai_working.borrow().is_some());
+        let result = self
+            .engine()
+            .apply(rules.evaluate(&world), settings::mode());
+        *self.ivars().trigger_error.borrow_mut() = result
+            .err()
+            .map(|e| format!("A trigger couldn't turn on: {e}"));
 
-        let tick = self.ivars().schedule_tick.get().wrapping_add(1);
-        self.ivars().schedule_tick.set(tick);
         let tz = TimeZone::system();
-        let next = rules
+        let edge = rules
             .schedule
             .as_ref()
             .and_then(|s| s.next_edge(world.now))
             .and_then(|edge| tz.to_timestamp(edge).ok());
-        if let Some(at) = next {
-            let nanos = i64::try_from(at.duration_since(Timestamp::now()).as_nanos())
-                .unwrap_or(i64::MAX)
-                .max(0);
-            let _ =
-                DispatchQueue::main().after(DispatchTime::WALLTIME_NOW.time(nanos), move || {
-                    CONTROLLER.with(|c| {
-                        if let Some(c) = c.get()
-                            && c.ivars().schedule_tick.get() == tick
-                        {
-                            c.evaluate();
-                        }
-                    });
-                });
-        }
-    }
-
-    fn close_triggers(&self) {
-        if let Some(p) = self.ivars().prefs.borrow_mut().take() {
-            p.window.close();
-        }
-    }
-
-    /// Re-evaluates on app launch and quit, wake, power and display changes.
-    fn watch_world(&self) {
-        let center = NSWorkspace::sharedWorkspace().notificationCenter();
-        // SAFETY: the controller lives for the whole process, and
-        // `worldChanged:` takes one NSNotification.
-        unsafe {
-            for name in [
-                NSWorkspaceDidLaunchApplicationNotification,
-                NSWorkspaceDidTerminateApplicationNotification,
-                NSWorkspaceDidWakeNotification,
-            ] {
-                center.addObserver_selector_name_object(
-                    self,
-                    sel!(worldChanged:),
-                    Some(name),
-                    None,
-                );
-            }
-        }
-        fn evaluate_now() {
-            CONTROLLER.with(|c| {
-                if let Some(c) = c.get() {
+        if edge != self.ivars().schedule_edge.replace(edge)
+            && let Some(at) = edge
+        {
+            on_main(Some(walltime_at(at, Timestamp::now())), move |c| {
+                if c.ivars().schedule_edge.get() == Some(at) {
+                    c.ivars().schedule_edge.set(None);
                     c.evaluate();
                 }
             });
         }
-        marathon_sensors::watch_power(evaluate_now);
-        marathon_sensors::watch_displays(evaluate_now);
+    }
+
+    /// Saves and applies new rules.
+    fn set_rules(&self, rules: Rules) -> io::Result<()> {
+        store::save(&store::rules_path(), &rules)?;
+        let ai_flipped = self.ivars().rules.borrow().ai_aware != rules.ai_aware;
+        *self.ivars().rules.borrow_mut() = rules;
+        // Other edits keep AI-aware mode's history and grace period.
+        if ai_flipped {
+            self.restart_ai();
+        }
+        self.evaluate();
+        Ok(())
+    }
+
+    /// Starts or stops AI-aware sampling to match the rules.
+    fn restart_ai(&self) {
+        let ivars = self.ivars();
+        ivars.ai_tick.set(ivars.ai_tick.get().wrapping_add(1));
+        ivars.ai.take();
+        ivars.ai_working.take();
+        if ivars.rules.borrow().ai_aware {
+            self.sample_ai_after(Duration::ZERO);
+        }
+    }
+
+    /// Reads the process table off the main thread after `delay`, then
+    /// hands the sample to `ai_sampled`.
+    fn sample_ai_after(&self, delay: Duration) {
+        let tick = self.ivars().ai_tick.get();
+        let queue = DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(
+            DispatchQoS::Utility,
+        ));
+        let _ = queue.after(walltime_in(delay), move || {
+            let seen = activity::ai_processes();
+            let gpu = activity::gpu_utilization();
+            on_main(None, move |c| c.ai_sampled(tick, &seen, gpu));
+        });
+    }
+
+    fn ai_sampled(&self, tick: u64, seen: &[ai::Seen], gpu: Option<u8>) {
+        let ivars = self.ivars();
+        if tick != ivars.ai_tick.get() {
+            return;
+        }
+        let first = ivars.ai.borrow().is_new();
+        let reason = ivars.ai.borrow_mut().sample(activity::now(), seen, gpu);
+        let flipped = reason.is_some() != ivars.ai_working.borrow().is_some();
+        *ivars.ai_working.borrow_mut() = reason;
+        if flipped {
+            self.evaluate();
+        }
+        // The first sample is only a baseline: look again soon.
+        self.sample_ai_after(if first {
+            Duration::from_secs(3)
+        } else {
+            ai::SAMPLE_EVERY
+        });
+    }
+
+    /// Closes the Triggers window once the current action has returned,
+    /// since the action's button lives in it.
+    fn close_triggers_soon(&self) {
+        on_main(None, |c| {
+            if let Some(p) = c.ivars().prefs.borrow_mut().take() {
+                p.window.close();
+            }
+        });
+    }
+
+    /// Re-evaluates on app launch and quit, wake, power and display changes.
+    fn watch_world(&self) {
+        let workspace = NSWorkspace::sharedWorkspace();
+        // SAFETY: the controller lives for the whole process and implements
+        // both `worldChanged:` and the KVO callback.
+        unsafe {
+            workspace
+                .notificationCenter()
+                .addObserver_selector_name_object(
+                    self,
+                    sel!(worldChanged:),
+                    Some(NSWorkspaceDidWakeNotification),
+                    None,
+                );
+            // Launch and quit notifications skip background apps; this
+            // key covers every app.
+            workspace.addObserver_forKeyPath_options_context(
+                self,
+                ns_string!("runningApplications"),
+                NSKeyValueObservingOptions::empty(),
+                std::ptr::null_mut(),
+            );
+        }
+        marathon_sensors::watch_power(evaluate_soon);
+        marathon_sensors::watch_displays(evaluate_soon);
     }
 
     /// The first line of the menu and the tooltip: the last error, if any,
     /// else what Marathon is doing.
     fn headline(&self, status: &Status) -> String {
-        if let Some(e) = self.ivars().error.borrow().as_ref() {
+        let ivars = self.ivars();
+        if let Some(e) = ivars
+            .error
+            .borrow()
+            .as_ref()
+            .or(ivars.trigger_error.borrow().as_ref())
+        {
             return e.clone();
         }
         match (
@@ -478,10 +593,18 @@ impl Controller {
             &status.trigger,
         ) {
             (Some(s), Some(when), _) => format!("{}: {when}", s.mode.describe()),
-            (None, _, Some(t)) => format!("On by itself while {t}"),
-            _ => match &status.paused_trigger {
-                Some(p) => format!("Off; the trigger \"{p}\" is paused until that changes"),
-                None => "Marathon is off: your Mac sleeps normally".into(),
+            (None, _, Some(t)) => {
+                // Name the AI tool at work, which the trigger leaves out.
+                let t = match self.ivars().ai_working.borrow().as_ref() {
+                    Some(tool) => t.replace(AI_REASON, tool),
+                    None => t.clone(),
+                };
+                format!("On by itself while {t}")
+            }
+            _ => match (&status.paused_trigger, status.battery_low) {
+                (Some(p), _) => format!("Off; the trigger \"{p}\" is paused until that changes"),
+                (None, Some(pct)) => format!("Turned off at {pct}% battery to save power"),
+                (None, None) => "Marathon is off: your Mac sleeps normally".into(),
             },
         }
     }
@@ -567,7 +690,10 @@ fn main() {
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-    let engine = Engine::new(Holder::App, Box::new(|_| refresh_on_main(None, None)));
+    let engine = Engine::new(
+        Holder::App,
+        Box::new(|_| on_main(None, Controller::refresh)),
+    );
     match Server::take_over(&engine) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return,
@@ -581,6 +707,7 @@ fn main() {
         controller.start_for(settings::click_minutes());
     }
     controller.watch_world();
+    controller.restart_ai();
     controller.evaluate();
     controller.refresh();
     app.run();

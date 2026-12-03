@@ -11,10 +11,11 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use marathon_core::protocol::{Holder, Reply, Request, Status, from_line, to_line};
-use marathon_core::{Mode, TimeZone, Timestamp, Until};
+use marathon_core::{Mode, TimeZone, Timestamp, Until, ai, format_clock};
 use marathon_engine::Engine;
 use marathon_engine::ipc::{self, Server};
 use marathon_power::Assertion;
+use marathon_sensors::activity;
 
 const HELP: &str = "\
 marathon: keep your Mac awake.
@@ -29,6 +30,10 @@ COMMANDS
   marathon status         Say whether Marathon is on, how long is left, and
                           what holds it. Add --json for scripts.
   marathon -- COMMAND     Keep the Mac awake only while COMMAND runs.
+  marathon ai             AI-aware mode: stay awake while AI agents (Claude
+                          Code, Codex, Cursor, …) or local models (Ollama,
+                          llama.cpp, MLX, LM Studio, …) are working. Runs
+                          until Ctrl-C. `marathon ai check` shows what it sees.
 
 FOR (how long)
   45m, 2h, 1h30m, 30s, 90       a length of time (a bare number is minutes)
@@ -49,6 +54,8 @@ EXAMPLES
   marathon on until 6pm          awake until 6 PM
   marathon on 2h -s              2 hours, and the screen may turn off
   marathon -s -- ./backup.sh     awake while the backup runs
+  marathon -- claude             awake exactly as long as the agent runs
+  marathon ai -s                 awake while any AI is working; screen may sleep
   marathon off
 ";
 
@@ -103,6 +110,28 @@ COMMAND's exit code, and if Marathon is killed the Mac can sleep again.
 
   marathon -- cargo build
   marathon -s -- rsync -a ~/Photos /Volumes/Backup
+"
+        }
+        "ai" => {
+            "\
+marathon ai [-s]
+marathon ai check
+
+Keep the Mac awake while AI is working, and let it sleep once the work stops.
+It watches coding agents (Claude Code, Codex, Cursor, Gemini, Grok, opencode,
+pi, Aider, …) and local model runners (Ollama, llama.cpp, MLX, LM Studio,
+oMLX, vLLM, …). An agent counts as working while it or anything it started
+uses the CPU; a model runner while it computes or the GPU is busy. After the
+last sign of work it stays awake 5 more minutes, so pauses while an agent
+waits on a reply don't let the Mac sleep. It looks every 15 seconds and runs
+until you press Ctrl-C.
+
+`marathon ai check` looks twice, 3 seconds apart, and prints what it found.
+The menu bar app has the same mode under Triggers.
+
+  marathon ai
+  marathon ai -s
+  marathon ai check
 "
         }
         _ => return None,
@@ -169,6 +198,13 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             Some(s) if s.active => turn_off()?,
             _ => turn_on(mode, rest)?,
         },
+        "ai" => {
+            return match rest {
+                [] => watch_ai(mode),
+                ["check"] => check_ai(),
+                [w, ..] => Err(format!("unexpected {w:?}; try `marathon ai check`")),
+            };
+        }
         "status" => no_extra(rest)
             .and_then(|()| ask(&Request::Status))?
             .unwrap_or_else(Status::idle),
@@ -320,6 +356,63 @@ fn run_command(mode: Mode, argv: &[String]) -> Result<ExitCode, String> {
     Ok(ExitCode::from(exit_code(status)))
 }
 
+/// `marathon ai`: holds an assertion while AI is working, until killed.
+fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
+    let mut watch = ai::Watch::default();
+    let mut held: Option<(Assertion, String)> = None;
+    println!(
+        "Watching for AI at work (Ctrl-C to stop). {}.",
+        mode.describe()
+    );
+    loop {
+        let now = activity::now();
+        let reason = watch.sample(now, &activity::ai_processes(), activity::gpu_utilization());
+        if reason != held.as_ref().map(|(_, r)| r.clone()) {
+            let clock = format_clock(Timestamp::now(), &TimeZone::system());
+            held = match reason {
+                Some(r) => {
+                    let name = format!("Marathon (ai): {} while {r}", mode.describe());
+                    let a =
+                        Assertion::new(mode.assertion_type(), &name).map_err(|e| e.to_string())?;
+                    println!("{clock}  awake: {r}");
+                    Some((a, r))
+                }
+                None => {
+                    println!("{clock}  idle: the Mac may sleep");
+                    None
+                }
+            };
+        }
+        std::thread::sleep(ai::SAMPLE_EVERY);
+    }
+}
+
+/// `marathon ai check`: one 3-second look, printed.
+fn check_ai() -> Result<ExitCode, String> {
+    let gap = Duration::from_secs(3);
+    let mut watch = ai::Watch::default();
+    let gpu = activity::gpu_utilization();
+    watch.sample(activity::now(), &activity::ai_processes(), gpu);
+    std::thread::sleep(gap);
+    let after = activity::ai_processes();
+    if after.is_empty() {
+        println!("No AI tools running.");
+    }
+    for s in &after {
+        let pct = watch.share(s, gap) * 100.0;
+        println!("{:<15} pid {:<7} {pct:5.1}% CPU", s.tool.label, s.pid);
+    }
+    let gpu = activity::gpu_utilization();
+    if let Some(g) = gpu {
+        println!("{:<27} {g:4}% busy", "GPU");
+    }
+    match watch.sample(activity::now(), &after, gpu) {
+        Some(r) => println!("AI-aware mode would keep the Mac awake: {r}."),
+        None => println!("AI-aware mode would let the Mac sleep."),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn exit_code(status: std::process::ExitStatus) -> u8 {
     use std::os::unix::process::ExitStatusExt;
     match (status.code(), status.signal()) {
@@ -334,6 +427,9 @@ fn describe(s: &Status) -> String {
         let mut text = String::from("Off: your Mac sleeps normally.");
         if let Some(p) = &s.paused_trigger {
             text += &format!(" The trigger \"{p}\" is paused until that changes.");
+        }
+        if let Some(pct) = s.battery_low {
+            text += &format!(" Marathon turned off at {pct}% battery to save power.");
         }
         return text;
     }

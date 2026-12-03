@@ -138,7 +138,7 @@ marathon on 2h</pre></div>
           <div class="mrow"><span class="chk">&#10003;</span>AI-aware mode</div>
           <div class="mrow">Turn Off</div>
         </div>
-        <p class="note">AI-aware mode is coming in the next release: it spots agents like Claude Code, Codex, Cursor and opencode, and local models in ollama, LM Studio, llama.cpp and MLX, and stays up only while they work. Today, put <code>marathon --</code> in front of any agent. Sample menu.</p>
+        <p class="note">AI-aware mode spots Claude Code, Codex, Cursor, Gemini CLI, opencode, pi and friends, plus Ollama, LM Studio, llama.cpp and MLX, and stays up only while they're actually working. Sample menu.</p>
       </div>
     </div>
     <div class="stats"><div><span class="num">0%</span>CPU while on</div><div><span class="num">0</span>idle wakeups</div><div><span class="num">2.8 MB</span>of memory</div><div><span class="num">0</span>accounts, trackers or servers</div></div>
@@ -150,7 +150,7 @@ marathon on 2h</pre></div>
   <div class="in">
     <h2>Three reasons to ship it.</h2>
     <div class="grid3">
-      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>Put <code>marathon --</code> in front of Claude Code, Codex, a 70B download or a build. Your Mac stays up until it's done. Coming next: AI-aware mode spots your agents and hot GPUs on its own. Zero config, zero prompts.</p></div>
+      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>AI-aware mode spots your agents and busy local models and stays up while they work, not just while they're open. Zero config, zero prompts. One run? <code>marathon -- claude</code>.</p></div>
       <div><h3><span class="num">2</span>It's tiny and private.</h3><p>No telemetry, no "AI insights dashboard cloud subscription". No, we are not raising.</p></div>
       <div><h3><span class="num">3</span>It can't get stuck awake.</h3><p>A crash releases the hold. More reliable than Gary's gbrain.</p></div>
     </div>
@@ -168,6 +168,11 @@ marathon on 2h</pre></div>
 <span class="c">  …agent works, screen may sleep, Mac may not…</span>
 <span class="p">$</span> echo $?
 <span class="ok">0</span>
+<span class="p">$</span> marathon ai check
+Claude Code     pid 48213     6.2% CPU
+ollama          pid 1187     41.0% CPU
+GPU                           87% busy
+<span class="ok">AI-aware mode would keep the Mac awake: Claude Code is working.</span>
 <span class="p">$</span> marathon on until 6pm
 <span class="ok">On (Mac and screen stay awake, 3h 12m left,
 until 18:00). Held by the Marathon menu bar app.</span>

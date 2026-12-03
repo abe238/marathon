@@ -3,11 +3,12 @@
 //!
 //! Nothing here touches macOS, so it all tests on any platform.
 
+pub mod ai;
 mod duration;
 mod keeper;
 pub mod protocol;
 pub mod rules;
 
-pub use duration::{ParseError, Until, format_clock, format_remaining};
+pub use duration::{ParseError, Until, format_clock, format_remaining, format_time};
 pub use jiff::{Timestamp, tz::TimeZone};
 pub use keeper::{Keeper, Mode, RuleHold, Session};

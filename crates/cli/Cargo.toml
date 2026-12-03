@@ -15,6 +15,7 @@ path = "src/main.rs"
 marathon-core.workspace = true
 marathon-power.workspace = true
 marathon-engine.workspace = true
+marathon-sensors.workspace = true
 serde_json.workspace = true
 
 [lints]

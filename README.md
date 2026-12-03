@@ -19,11 +19,12 @@ marathon on 2h                            # or just: stay up for two hours
 ## Why Marathon
 
 **1. It keeps running while your AI does.**
-Put `marathon --` in front of anything: Claude Code, Codex, a 70B model download, an eval,
-a build. Your Mac stays up until it's done, then goes back to normal.
-Coming next: **AI-aware mode**. It notices when Claude Code, Codex, Cursor or opencode are
-working, or when ollama, LM Studio, llama.cpp or MLX are pinning the GPU, and stays awake for
-exactly that. Zero config, zero prompts.
+Turn on **AI-aware mode** and Marathon watches for Claude Code, Codex, Cursor, Gemini CLI,
+Grok, opencode, pi, Aider and friends, plus local models in Ollama, LM Studio, llama.cpp, MLX,
+oMLX and vLLM. It stays awake while they're actually working, not just open, and lets your
+Mac sleep five minutes after they go quiet. Zero config, zero prompts.
+Just one run? Put `marathon --` in front of it: Claude Code, a 70B model download, an eval,
+a build. Your Mac stays up until it's done.
 
 **2. It's tiny and private.**
 No telemetry, no "AI insights dashboard cloud subscription". No, we are not raising.
@@ -34,13 +35,14 @@ A crash releases the hold. More reliable than Gary's gbrain.
 ## The menu bar
 
 Click the icon to turn it on or off. Right-click for the rest: timers, "let the screen
-sleep", start at login, and triggers.
+sleep", AI-aware mode, start at login, and triggers.
 
 | Icon | Means |
 |---|---|
 | Shoe | Off. Your Mac sleeps like normal. |
 | Runner | On. No finish line. |
 | Stopwatch `1:05` | On with a timer. Time left sits beside it. |
+| Checkered flag | On because a trigger or AI-aware mode said so. |
 
 **Triggers** turn Marathon on for you: while certain apps are open, while you're plugged in,
 while an external display is connected, or during hours you pick. On battery, it can bow out
@@ -57,6 +59,8 @@ marathon off                   # done, sleep like normal
 marathon toggle                # flip it (handy for one keyboard shortcut)
 marathon status                # is it on, and for how long
 marathon -- ./backup.sh        # stay awake while this runs
+marathon ai                    # stay awake while AI agents or local models work
+marathon ai check              # what AI-aware mode sees right now
 marathon help                  # everything, in plain words
 ```
 
@@ -85,6 +89,10 @@ That puts Marathon in your Applications folder and the `marathon` command in
   It doesn't re-ask every few seconds, so it never has a gap and never wakes up to check in.
   You can see it with `pmset -g assertions`.
 - Timers are set to a real clock time, so time spent asleep with the lid closed still counts.
+- AI-aware mode checks every 15 seconds, only while it's on, and each check costs well under
+  a millisecond. It counts an agent while it, or anything it started, is using the CPU, and a
+  model runner while it computes or the GPU is busy. To teach it a new tool, add a line to
+  `TOOLS` in `crates/core/src/ai.rs`.
 - Quit Marathon and macOS drops the request right away, so a closed app never holds your Mac
   hostage. Crash recovery (coming next) saves the session so it picks up where it left off.
 - The menu bar app and the command talk over a private local connection only your user

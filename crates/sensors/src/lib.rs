@@ -1,10 +1,12 @@
-//! What Marathon's triggers watch: the power source, the battery charge and
-//! external displays. Changes arrive as callbacks on the main run loop, so
-//! nothing polls.
+//! What Marathon's triggers watch: the power source, the battery charge,
+//! external displays, and (in `activity`) AI tools at work. Power and
+//! display changes arrive as callbacks on the main run loop.
 
 #![cfg(target_os = "macos")]
 
 use std::ffi::c_void;
+
+pub mod activity;
 
 type CFTypeRef = *const c_void;
 type CFIndex = isize;
@@ -14,7 +16,7 @@ const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
-    static kCFRunLoopDefaultMode: CFTypeRef;
+    static kCFRunLoopCommonModes: CFTypeRef;
     fn CFRelease(cf: CFTypeRef);
     fn CFEqual(a: CFTypeRef, b: CFTypeRef) -> u8;
     fn CFArrayGetCount(array: CFTypeRef) -> CFIndex;
@@ -46,7 +48,7 @@ unsafe extern "C" {
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-    fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
+    fn CGGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGDisplayIsBuiltin(display: u32) -> u32;
     fn CGDisplayRegisterReconfigurationCallback(
         callback: extern "C" fn(u32, u32, *mut c_void),
@@ -160,7 +162,7 @@ pub fn external_display() -> bool {
     let mut ids = [0u32; 16];
     let mut count = 0u32;
     // SAFETY: the buffer holds 16 ids and `count` is a valid out pointer.
-    let err = unsafe { CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut count) };
+    let err = unsafe { CGGetOnlineDisplayList(16, ids.as_mut_ptr(), &mut count) };
     if err != 0 {
         return false;
     }
@@ -170,16 +172,24 @@ pub fn external_display() -> bool {
         .any(|&id| unsafe { CGDisplayIsBuiltin(id) } == 0)
 }
 
-extern "C" fn power_changed(context: *mut c_void) {
-    // SAFETY: `context` is the `fn()` passed to `watch_power`.
+/// Calls the `fn()` a watcher was registered with.
+fn call(context: *mut c_void) {
+    // SAFETY: every context is the `fn()` passed to a `watch_*` function.
     let f: fn() = unsafe { std::mem::transmute::<*mut c_void, fn()>(context) };
     f();
 }
 
-extern "C" fn displays_changed(_display: u32, _flags: u32, context: *mut c_void) {
-    // SAFETY: `context` is the `fn()` passed to `watch_displays`.
-    let f: fn() = unsafe { std::mem::transmute::<*mut c_void, fn()>(context) };
-    f();
+extern "C" fn power_changed(context: *mut c_void) {
+    call(context);
+}
+
+/// Set on the callback sent before a reconfiguration; a second one follows.
+const BEGIN_CONFIGURATION: u32 = 1;
+
+extern "C" fn displays_changed(_display: u32, flags: u32, context: *mut c_void) {
+    if flags & BEGIN_CONFIGURATION == 0 {
+        call(context);
+    }
 }
 
 /// Calls `f` on the main run loop whenever the power source or battery
@@ -190,7 +200,8 @@ pub fn watch_power(f: fn()) {
     unsafe {
         let source = IOPSNotificationCreateRunLoopSource(power_changed, f as *mut c_void);
         if !source.is_null() {
-            CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopDefaultMode);
+            // Common modes, so it also fires while a menu is open.
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
         }
     }
 }
