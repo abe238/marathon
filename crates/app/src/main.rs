@@ -551,10 +551,12 @@ impl Controller {
     /// Saves and applies new rules.
     fn set_rules(&self, rules: Rules) -> io::Result<()> {
         store::save(&store::rules_path(), &rules)?;
-        let ai_flipped = self.ivars().rules.borrow().ai_aware() != rules.ai_aware();
+        let watched = |r: &Rules| (r.ai_agents, r.ai_local);
+        let ai_flipped = watched(&self.ivars().rules.borrow()) != watched(&rules);
         let settings = rules.ai_settings();
         *self.ivars().rules.borrow_mut() = rules;
-        // Other edits keep AI-aware mode's history and grace period.
+        // A change of categories starts afresh, so a hold from one no
+        // longer watched ends; other edits keep the history and grace period.
         if ai_flipped {
             self.restart_ai();
         } else {
@@ -767,12 +769,13 @@ fn next_minute_change(left: Duration) -> Duration {
 /// What an AI-aware category covers and when it lets the Mac sleep.
 fn ai_tooltip(rules: &Rules, local: bool) -> String {
     let tools: Vec<_> = ai::labels(local).collect();
+    let settings = rules.ai_settings();
     format!(
         "Covers {}, whether installed now or later. The Mac may sleep after {} minutes with AI \
-         idle and CPU under {}% (change both under Triggers).",
+         idle and CPU under {:.0}% (change both under Triggers).",
         tools.join(", "),
-        rules.ai_quiet_minutes,
-        rules.ai_quiet_cpu_percent
+        settings.grace.as_secs() / 60,
+        settings.idle_cpu * 100.0
     )
 }
 
@@ -805,6 +808,8 @@ fn main() {
     let launches = store::record_launch(&store::launches_path(), Timestamp::now());
     if launches >= GIVE_UP_AFTER {
         eprintln!("Marathon: crashed {launches} times in a row; not starting again");
+        // launchd stops here; opening it by hand later starts it afresh.
+        let _ = store::remove(&store::launches_path());
         return;
     }
     let controller = Controller::new(mtm, engine.clone());

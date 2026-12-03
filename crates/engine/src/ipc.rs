@@ -95,6 +95,8 @@ impl Server {
         let path = socket_path();
         crate::store::remove(&path)?;
         let listener = UnixListener::bind(&path)?;
+        // Serving makes this process the one that keeps the saved state.
+        engine.start_saving();
         let busy = Arc::new(RwLock::new(()));
         let b = busy.clone();
         thread::Builder::new()

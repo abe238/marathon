@@ -151,6 +151,14 @@ fn args(pid: u32) -> Vec<String> {
         .collect()
 }
 
+/// The host port, looked up once: each `mach_host_self` call adds a
+/// reference to it that is never given back.
+fn host_port() -> u32 {
+    static PORT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    // SAFETY: no arguments; returns the task's send right to the host.
+    *PORT.get_or_init(|| unsafe { mach_host_self() })
+}
+
 /// Everything one AI-aware sample needs: the AI tools running, the GPU
 /// use in percent and the Mac's CPU ticks.
 pub fn look() -> (Vec<ai::Seen>, Option<u8>, Option<ai::CpuTicks>) {
@@ -166,7 +174,7 @@ pub fn cpu_ticks() -> Option<ai::CpuTicks> {
     // SAFETY: `ticks` holds `count` integers, as the flavor needs.
     let err = unsafe {
         host_statistics(
-            mach_host_self(),
+            host_port(),
             HOST_CPU_LOAD_INFO,
             ticks.as_mut_ptr(),
             &mut count,

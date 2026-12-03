@@ -9,7 +9,7 @@ use crate::format_time;
 
 /// The user's triggers. Stored as JSON; every field is optional on disk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "OnDisk")]
 pub struct Rules {
     /// Stay awake while any of these apps runs (name or bundle id, any case).
     pub apps: Vec<String>,
@@ -147,6 +147,58 @@ impl Default for Rules {
             ai_local: false,
             ai_quiet_minutes: crate::ai::QUIET_MINUTES,
             ai_quiet_cpu_percent: crate::ai::QUIET_CPU_PERCENT,
+        }
+    }
+}
+
+/// `Rules` as read from disk. A file from an earlier version may have one
+/// `ai_aware` switch for both AI categories.
+#[derive(Deserialize)]
+#[serde(default)]
+struct OnDisk {
+    apps: Vec<String>,
+    on_ac_power: bool,
+    external_display: bool,
+    schedule: Option<Schedule>,
+    stop_below_battery: Option<u8>,
+    ai_agents: bool,
+    ai_local: bool,
+    ai_aware: Option<bool>,
+    ai_quiet_minutes: u32,
+    ai_quiet_cpu_percent: u8,
+}
+
+impl Default for OnDisk {
+    fn default() -> Self {
+        let r = Rules::default();
+        OnDisk {
+            apps: r.apps,
+            on_ac_power: r.on_ac_power,
+            external_display: r.external_display,
+            schedule: r.schedule,
+            stop_below_battery: r.stop_below_battery,
+            ai_agents: r.ai_agents,
+            ai_local: r.ai_local,
+            ai_aware: None,
+            ai_quiet_minutes: r.ai_quiet_minutes,
+            ai_quiet_cpu_percent: r.ai_quiet_cpu_percent,
+        }
+    }
+}
+
+impl From<OnDisk> for Rules {
+    fn from(d: OnDisk) -> Rules {
+        let both = d.ai_aware == Some(true);
+        Rules {
+            apps: d.apps,
+            on_ac_power: d.on_ac_power,
+            external_display: d.external_display,
+            schedule: d.schedule,
+            stop_below_battery: d.stop_below_battery,
+            ai_agents: d.ai_agents || both,
+            ai_local: d.ai_local || both,
+            ai_quiet_minutes: d.ai_quiet_minutes,
+            ai_quiet_cpu_percent: d.ai_quiet_cpu_percent,
         }
     }
 }
@@ -385,6 +437,9 @@ mod tests {
         assert_eq!(r.apps, vec!["Zoom"]);
         assert!(r.watches_app("zoom") && !r.watches_power());
         assert!(!r.ai_aware());
+        // An earlier version's single switch turns on both categories.
+        let old: Rules = serde_json::from_str(r#"{"ai_aware":true}"#).unwrap();
+        assert!(old.ai_agents && old.ai_local);
         let both = Rules {
             ai_agents: true,
             ai_local: true,

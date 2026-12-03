@@ -30,9 +30,11 @@ struct Inner {
 struct State {
     keeper: Keeper,
     held: Option<Assertion>,
+    /// Whether this process owns the state file: only the one serving
+    /// writes it, so a CLI helper and the app never write over each other.
+    saving: bool,
     /// What this engine last wrote to the state file, so unchanged
-    /// snapshots aren't rewritten. Unknown until the first write, since
-    /// another process may have changed the file.
+    /// snapshots aren't rewritten.
     saved: Option<Snapshot>,
 }
 
@@ -42,9 +44,9 @@ impl Engine {
     }
 
     /// An engine that keeps a snapshot in `state_file`, so it can come back
-    /// after a crash. Returns it with the snapshot the file held, read
-    /// before anything can overwrite it, for `restore`. The file is removed
-    /// whenever there is nothing to come back to.
+    /// after a crash. Returns it with the snapshot the file held, for
+    /// `restore`. It writes the file once it serves (`start_saving`), and
+    /// removes it whenever there is nothing to come back to.
     pub fn with_state_file(
         holder: Holder,
         listener: Listener,
@@ -62,6 +64,35 @@ impl Engine {
                 listener,
                 state_file,
             }),
+        }
+    }
+
+    /// Makes this engine the state file's owner and writes its state now.
+    /// The server calls it once it holds the lock.
+    pub fn start_saving(&self) {
+        let mut st = self.lock();
+        st.saving = true;
+        st.saved = None;
+        self.save(&mut st);
+    }
+
+    /// Writes the snapshot if this engine owns the file and it changed.
+    fn save(&self, st: &mut State) {
+        let snap = st.keeper.snapshot();
+        let Some(path) = &self.inner.state_file else {
+            return;
+        };
+        if !st.saving || st.saved.as_ref() == Some(&snap) {
+            return;
+        }
+        let saved = if snap == Snapshot::default() {
+            crate::store::remove(path)
+        } else {
+            crate::store::save(path, &snap)
+        };
+        match saved {
+            Ok(()) => st.saved = Some(snap),
+            Err(e) => eprintln!("Marathon: can't save the state for crash recovery: {e}"),
         }
     }
 
@@ -170,20 +201,7 @@ impl Engine {
             self.arm_deadline(until, now);
         }
         // Saved under the lock, so the file always ends with the latest.
-        let snap = st.keeper.snapshot();
-        if let Some(path) = &self.inner.state_file
-            && st.saved.as_ref() != Some(&snap)
-        {
-            let saved = if snap == Snapshot::default() {
-                crate::store::remove(path)
-            } else {
-                crate::store::save(path, &snap)
-            };
-            match saved {
-                Ok(()) => st.saved = Some(snap),
-                Err(e) => eprintln!("Marathon: can't save the state for crash recovery: {e}"),
-            }
-        }
+        self.save(&mut st);
         let status = self.inner.status(&st);
         drop(st);
         (self.inner.listener)(&status);
@@ -288,6 +306,7 @@ mod tests {
 
         let (e, saved) = make();
         assert_eq!(saved, None);
+        e.start_saving();
         e.handle(on(Mode::System, None)).unwrap();
         assert!(path.exists(), "a session is saved");
         e.handle(Request::Off).unwrap();
@@ -300,6 +319,8 @@ mod tests {
         let snap = saved.expect("the session was saved");
         assert_eq!(snap.session, held);
         e.restore(snap).unwrap();
+        assert!(path.exists(), "not serving yet, so the file is left alone");
+        e.start_saving();
         assert_eq!(e.status().session, held);
         e.discard();
         assert!(!path.exists(), "a quit forgets it");
