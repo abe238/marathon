@@ -104,12 +104,15 @@ name = "marathon-app"
 version = "0.1.0"
 dependencies = [
  "dispatch2",
+ "jiff",
  "marathon-core",
  "marathon-engine",
+ "marathon-sensors",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-service-management",
+ "serde_json",
 ]
 
 [[package]]
@@ -142,6 +145,10 @@ dependencies = [
 
 [[package]]
 name = "marathon-power"
+version = "0.1.0"
+
+[[package]]
+name = "marathon-sensors"
 version = "0.1.0"
 
 [[package]]

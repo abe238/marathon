@@ -34,6 +34,10 @@ pub enum Holder {
 pub struct Status {
     pub active: bool,
     pub session: Option<Session>,
+    /// Why a trigger keeps the Mac awake, e.g. "Xcode is running".
+    pub trigger: Option<String>,
+    /// A trigger the user turned off; it stays off until its reason changes.
+    pub paused_trigger: Option<String>,
     pub remaining_secs: Option<u64>,
     /// Who serves, or `None` when nothing is running.
     pub holder: Option<Holder>,
@@ -45,7 +49,9 @@ impl Status {
     pub fn of(keeper: &Keeper, now: Timestamp, holder: Holder) -> Self {
         let session = keeper.session().cloned();
         Status {
-            active: session.is_some(),
+            active: keeper.wanted().is_some(),
+            trigger: keeper.rule().map(|r| r.reason.clone()),
+            paused_trigger: keeper.paused().map(str::to_owned),
             remaining_secs: session
                 .as_ref()
                 .and_then(|s| s.remaining(now))
@@ -74,6 +80,8 @@ impl Status {
         Status {
             active: false,
             session: None,
+            trigger: None,
+            paused_trigger: None,
             remaining_secs: None,
             holder: None,
             pid: None,

@@ -330,17 +330,27 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 }
 
 fn describe(s: &Status) -> String {
-    let (Some(session), Some(when)) = (&s.session, s.time_left(&TimeZone::system())) else {
-        return if s.active {
-            "On, but this marathon can't read the details; is the app a different version?".into()
-        } else {
-            "Off: your Mac sleeps normally.".into()
-        };
-    };
+    if !s.active {
+        let mut text = String::from("Off: your Mac sleeps normally.");
+        if let Some(p) = &s.paused_trigger {
+            text += &format!(" The trigger \"{p}\" is paused until that changes.");
+        }
+        return text;
+    }
+    let mut what = Vec::new();
+    if let (Some(session), Some(when)) = (&s.session, s.time_left(&TimeZone::system())) {
+        what.push(format!("{}, {when}", session.mode.describe()));
+    }
+    if let Some(t) = &s.trigger {
+        what.push(format!("a trigger: {t}"));
+    }
+    if what.is_empty() {
+        what.push("details unreadable; is the app a different version?".into());
+    }
     let by = match (s.holder, s.pid) {
         (Some(Holder::App), _) => "the Marathon menu bar app".into(),
         (_, Some(pid)) => format!("a background helper (pid {pid})"),
         _ => "an unknown process".into(),
     };
-    format!("On ({}): {when}. Held by {by}.", session.mode.describe())
+    format!("On ({}). Held by {by}.", what.join("; and "))
 }
