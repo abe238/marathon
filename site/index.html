@@ -120,7 +120,7 @@ footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
     <div class="top">
       <div>
         <h1>Built for the long run, the long-horizon agent run.</h1>
-        <p class="lede">Your AI agent is an hour into a big job. Your Mac decides it's nap time. Marathon stops that: it keeps your Mac awake while your agents and local models work, then lets it sleep the second they're done.</p>
+        <p class="lede">You kicked off a four-hour agent run and went to get a $9 matcha. Your Mac went to sleep. Your agent died at 61% context. The demo is at 3. Marathon keeps your Mac awake while your agents cook, then lets it sleep when they're done.</p>
         <div class="inst"><pre><span class="c"># awake while the agent runs</span>
 marathon -- claude "fix tests"
 <span class="c"># or just: stay up two hours</span>
@@ -129,7 +129,7 @@ marathon on 2h</pre></div>
       </div>
       <div>
         <div class="menu" role="img" aria-label="Sample menu: Marathon is on, kept awake by Claude Code and ollama">
-          <div class="mrow head"><span class="mic" id="mrun"></span><b>On: AI is working</b></div>
+          <div class="mrow head"><span class="mic" id="mrun"></span><b>On: agents are cooking</b></div>
           <div class="msub">Kept awake by</div>
           <div class="mrow"><span class="dot on"></span>Claude Code<span class="r">agent running, 42m</span></div>
           <div class="mrow"><span class="dot on"></span>ollama<span class="r">GPU busy</span></div>
@@ -148,11 +148,11 @@ marathon on 2h</pre></div>
 
 <section class="band" id="why">
   <div class="in">
-    <h2>Three reasons to switch.</h2>
+    <h2>Three reasons to ship it.</h2>
     <div class="grid3">
-      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>Put <code>marathon --</code> in front of an agent, a model download or a build. Your Mac stays awake until it finishes, then goes back to normal. Coming next: AI-aware mode notices on its own.</p></div>
-      <div><h3><span class="num">2</span>It's tiny and private.</h3><p>While it keeps your Mac awake, it uses 0% CPU and a sliver of memory. No account, no tracking, and nothing ever leaves your Mac.</p></div>
-      <div><h3><span class="num">3</span>It's honest, and it can't get stuck.</h3><p>Ask for two hours and you get two hours, even if you close the lid halfway. If Marathon ever crashes, your Mac just goes back to sleeping normally.</p></div>
+      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>Put <code>marathon --</code> in front of Claude Code, Codex, a 70B download or a build. Your Mac stays up until it's done. Coming next: AI-aware mode spots your agents and hot GPUs on its own. Zero config, zero prompts.</p></div>
+      <div><h3><span class="num">2</span>It's tiny and private.</h3><p>0% CPU while it works. Leaner than your burn rate. No account, no telemetry, no "AI insights dashboard". Nothing leaves your Mac. We are not raising.</p></div>
+      <div><h3><span class="num">3</span>It's honest, and it can't get stuck.</h3><p>Ask for 2 hours, get 2 hours, even if you close the lid halfway. If it ever crashes, your Mac just sleeps like normal. It knows when to log off, which is more than we can say for most of SoMa.</p></div>
     </div>
   </div>
 </section>
@@ -160,9 +160,9 @@ marathon on 2h</pre></div>
 <section class="band alt" id="cli">
   <div class="in split">
     <div>
-      <h2>Wrap the long thing.</h2>
+      <h2>Wrap the long-horizon thing.</h2>
       <p>Put <code>marathon --</code> in front of any command. Your Mac stays awake while it runs and goes back to normal when it ends. Your scripts won't even notice it was there.</p>
-      <p>Agents, model downloads, builds, backups. Your agent can run it too: it's one line.</p>
+      <p>Agents, model pulls, evals, builds, backups. Your agent can run it too. It's one line, so it fits in any system prompt.</p>
     </div>
     <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon -s -- codex exec "migrate the tests"
 <span class="c">  …agent works, screen may sleep, Mac may not…</span>
@@ -181,7 +181,7 @@ until 18:00). Held by the Marathon menu bar app.</span>
 <section class="band red">
   <div class="in">
     <h2>It never blinks.</h2>
-    <p>Some keep-awake apps let go for a moment every few seconds, then grab on again. Marathon grabs once and holds on until you're done, without checking in even once.</p>
+    <p>Some keep-awake apps let go every few seconds and grab back on. That's a lot of check-ins. Marathon commits: one hold, no polling, no standups.</p>
     <div class="fig" id="lanes" role="img" aria-label="Over 60 seconds, Caffeine holds a power assertion for 48 seconds and wakes 6 times. Marathon holds for all 60 seconds and wakes zero times."></div>
   </div>
 </section>
@@ -196,12 +196,12 @@ until 18:00). Held by the Marathon menu bar app.</span>
 
 <section class="band alt">
   <div class="in">
-    <h2>What it does not do.</h2>
+    <h2>What it will never do.</h2>
     <ul class="nots">
-      <li><b>No jiggling your mouse.</b><span>Marathon keeps the Mac awake. It does not pretend you are at your desk.</span></li>
-      <li><b>No account, no tracking, no internet.</b><span>Nothing ever leaves your Mac.</span></li>
-      <li><b>No closed-lid tricks, yet.</b><span>Close the lid and macOS sleeps, as Apple intends. Plug in a display if you need clamshell.</span></li>
-      <li><b>No Intel build, yet.</b><span>macOS 14 or later on Apple Silicon. It is open source, so a pull request could change that.</span></li>
+      <li><b>No mouse jiggler.</b><span>It keeps your Mac awake. Your Slack status is between you and your manager.</span></li>
+      <li><b>No account, no tracking, no internet.</b><span>We are not building a data moat. Nothing leaves your Mac.</span></li>
+      <li><b>No closed-lid tricks, yet.</b><span>Close the lid and macOS sleeps, as Apple intends. Plug in a display if you run clamshell.</span></li>
+      <li><b>No Intel build, yet.</b><span>macOS 14+ on Apple Silicon. PRs welcome. Your agent could probably do it.</span></li>
     </ul>
   </div>
 </section>
@@ -209,7 +209,7 @@ until 18:00). Held by the Marathon menu bar app.</span>
 <section class="band" id="install">
   <div class="in split">
     <div>
-      <h2>Install in about a minute.</h2>
+      <h2>Install in a minute. Faster than npm install.</h2>
       <p>No download yet, so you build it. You need Rust and Apple's Command Line Tools. Then three lines, and Marathon lands in your Applications folder.</p>
       <p>Prefer to read it first? It's all on GitHub, Apache 2.0.</p>
     </div>
@@ -225,15 +225,15 @@ until 18:00). Held by the Marathon menu bar app.</span>
     <h2>Questions.</h2>
     <details><summary>Isn't this what <code>caffeinate</code> does?</summary><p>Same idea. Marathon adds a menu bar switch, times like "until 6pm", triggers, and one switch shared by the app and the terminal.</p></details>
     <details><summary>How do I know it's working?</summary><p>Look at the menu bar: a runner means on. Nerds can run <code>pmset -g assertions</code> and see Marathon listed.</p></details>
-    <details><summary>Does it use battery?</summary><p>Marathon itself uses next to nothing. Keeping a Mac awake does use power, which is the point. Use <code>-s</code> to let the screen sleep and save most of it, or set a battery cut-off.</p></details>
-    <details><summary>Why Rust?</summary><p>A small, fast binary with no runtime, and a compiler that keeps the 3 a.m. bugs out. The core logic is plain Rust and is tested on any OS.</p></details>
+    <details><summary>Does it use battery?</summary><p>Marathon itself uses next to nothing. Keeping a Mac awake does use power; that's the point. Use <code>-s</code> to let the screen sleep, or set a battery cut-off so a forgotten run can't drain you.</p></details>
+    <details><summary>Why Rust?</summary><p>Small, fast, no runtime, and a compiler that catches the 3 a.m. bugs before your agent writes them.</p></details>
   </div>
 </section>
 
 <div class="tape" aria-hidden="true"></div>
 <section class="band finish">
   <div class="in row">
-    <h2 style="margin:0">Go the distance.</h2>
+    <h2 style="margin:0">Go touch grass. Your agents won't.</h2>
     <div class="btns" style="margin:0"><a class="btn w" href="https://github.com/abe238/marathon">Get Marathon on GitHub</a></div>
   </div>
 </section>

@@ -2,34 +2,34 @@
 
 **Built for the long run, the long-horizon agent run.**
 
-Your AI agent is an hour into a big job. Your Mac decides it's nap time. The job dies.
+You kicked off a four-hour agent run and went to get a $9 matcha. Your Mac went to sleep.
+Your agent died at 61% context. The demo is at 3.
 
-Marathon stops that. It keeps your Mac awake while your agents and local models work, then
-lets it sleep the second they're done. It lives in your menu bar, it works from the terminal,
-and it's free.
+Marathon fixes that. It keeps your Mac awake while your agents cook and your local models run
+hot, then lets it sleep when they're done. Menu bar app plus a command. Free. No waitlist.
 
 ```
-marathon -- claude "fix the flaky test"   # awake for exactly as long as the agent works
-marathon on 2h                            # or just: stay awake for two hours
+marathon -- claude "fix the flaky test"   # awake exactly as long as the agent cooks
+marathon on 2h                            # or just: stay up for two hours
 ```
 
 ## Why Marathon
 
 **1. It keeps running while your AI does.**
-Put `marathon --` in front of anything: an agent, a model download, a build, a backup.
-Your Mac stays awake until it finishes, then goes back to normal on its own.
-Coming next: **AI-aware mode**. Marathon will notice when Claude Code, Codex, Cursor, opencode
-and friends are working, or when ollama, LM Studio, llama.cpp or MLX are busy, and stay
-awake just for that. No setup.
+Put `marathon --` in front of anything: Claude Code, Codex, a 70B model download, an eval,
+a build. Your Mac stays up until it's done, then goes back to normal.
+Coming next: **AI-aware mode**. It notices when Claude Code, Codex, Cursor or opencode are
+working, or when ollama, LM Studio, llama.cpp or MLX are pinning the GPU, and stays awake for
+exactly that. Zero config, zero prompts.
 
 **2. It's tiny and private.**
-While it keeps your Mac awake, it uses 0% CPU and a sliver of memory. No account, no
-tracking, and nothing ever leaves your Mac.
+0% CPU while it works. Leaner than your burn rate. No account, no telemetry, no "AI insights
+dashboard". Nothing leaves your Mac. We are not raising.
 
 **3. It's honest, and it never gets stuck.**
-Ask for two hours and you get two hours, even if you close the lid halfway through. And if
-Marathon ever crashes, your Mac simply goes back to sleeping normally. It can't get trapped
-awake.
+Ask for 2 hours, get 2 hours, even if you close the lid halfway. If Marathon ever crashes,
+your Mac just sleeps like normal. It knows when to log off, which is more than we can say
+for most of SoMa.
 
 ## The menu bar
 
@@ -64,7 +64,8 @@ The app and the command are the same switch. Turn it on in one, turn it off in t
 
 ## Install
 
-There's no download yet, so you build it. It takes about a minute. You need
+There's no download yet, so you build it. It takes about a minute, which is faster than
+`npm install`. You need
 [Rust](https://rustup.rs), Apple's Command Line Tools (`xcode-select --install`), and two
 small tools from Homebrew:
 
@@ -105,4 +106,4 @@ Design notes are in [docs/decisions.md](docs/decisions.md).
 
 ## License
 
-[Apache 2.0](LICENSE). Run with it.
+[Apache 2.0](LICENSE). Fork it, ship it, put it in your agent's toolbelt.
