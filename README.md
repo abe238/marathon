@@ -24,7 +24,7 @@ exactly that. Zero config, zero prompts.
 
 **2. It's tiny and private.**
 0% CPU while it works. Leaner than your burn rate. No account, no telemetry, no "AI insights
-dashboard". Nothing leaves your Mac. We are not raising.
+dashboard". Nothing leaves your Mac.
 
 **3. It's honest, and it never loses your place.**
 Ask for 2 hours, get 2 hours, even if you close the lid halfway. Coming next: if your Mac or
