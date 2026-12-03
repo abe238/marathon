@@ -20,7 +20,8 @@ Because "keep awake" should mean *keep awake*.
   fresh 8-second one every 10 seconds, so for roughly 2 seconds out of every 10 it is
   holding nothing at all. Marathon holds the line, the whole line.
 - **It does nothing, efficiently.** No polling loop, no timer ticking every few seconds.
-  Between "on" and the deadline Marathon wakes up exactly zero times.
+  Between "on" and the deadline Marathon wakes up exactly zero times. Measured on an M4 Pro:
+  0% CPU, 0 idle wakeups, 2.8 MB for the CLI helper and about 13 MB for the menu bar app.
 - **Timers tell real time.** Set it for 2 hours, close the lid for 3, and it ends when you
   open it. It does not quietly add the nap back on.
 - **It can't get stuck.** If Marathon crashes, macOS drops its hold automatically. Your Mac
