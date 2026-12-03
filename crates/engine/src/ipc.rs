@@ -1,0 +1,118 @@
+//! Local socket IPC. Whoever holds the lock file is the one server; it
+//! listens on a socket in a private (0700) folder and answers one JSON
+//! request line per connection.
+
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use marathon_core::protocol::{Reply, Request, from_line, to_line};
+
+use crate::Engine;
+
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_LINE: u64 = 64 * 1024;
+
+/// `~/Library/Application Support/Marathon`, or `$MARATHON_DIR` if set
+/// (used by tests).
+pub fn support_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("MARATHON_DIR") {
+        return dir.into();
+    }
+    let home = std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into());
+    PathBuf::from(home).join("Library/Application Support/Marathon")
+}
+
+fn socket_path() -> PathBuf {
+    support_dir().join("marathon.sock")
+}
+
+/// Sends one request to the running server.
+pub fn request(req: &Request) -> io::Result<Reply> {
+    let mut stream = UnixStream::connect(socket_path())?;
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    stream.write_all(to_line(req).as_bytes())?;
+    let mut line = String::new();
+    BufReader::new(stream.take(MAX_LINE)).read_line(&mut line)?;
+    from_line(&line).map_err(io::Error::other)
+}
+
+/// True when `err` from [`request`] means no server is running.
+pub fn is_no_server(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+    )
+}
+
+/// The running socket server. Dropping it does not stop it; it lives as
+/// long as the process.
+pub struct Server {
+    busy: Arc<Mutex<()>>,
+    _lock: File,
+}
+
+impl Server {
+    /// Becomes the server for `engine`. With `wait` false this fails with
+    /// `WouldBlock` when another process already serves; with `wait` true
+    /// it blocks until that process exits.
+    pub fn start(engine: Engine, wait: bool) -> io::Result<Server> {
+        let dir = support_dir();
+        fs::create_dir_all(&dir)?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("marathon.lock"))?;
+        if wait {
+            lock.lock()?;
+        } else {
+            lock.try_lock().map_err(|e| match e {
+                TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
+                TryLockError::Error(e) => e,
+            })?;
+        }
+        // We hold the lock, so any socket file left behind is stale.
+        let path = socket_path();
+        match fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let listener = UnixListener::bind(&path)?;
+        let busy = Arc::new(Mutex::new(()));
+        let b = busy.clone();
+        thread::Builder::new()
+            .name("marathon-ipc".into())
+            .spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let _guard = b.lock().unwrap_or_else(|e| e.into_inner());
+                    // A client that hangs up early is not our problem.
+                    let _ = answer(&engine, stream);
+                }
+            })?;
+        Ok(Server { busy, _lock: lock })
+    }
+
+    /// Runs `f` while no request is being answered, so a reply already
+    /// being written is never cut off by `f` exiting the process.
+    pub fn quiesce<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _guard = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        f()
+    }
+}
+
+fn answer(engine: &Engine, stream: UnixStream) -> io::Result<()> {
+    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    let mut line = String::new();
+    BufReader::new((&stream).take(MAX_LINE)).read_line(&mut line)?;
+    let reply: Reply = from_line(&line).and_then(|req| engine.handle(req));
+    (&stream).write_all(to_line(&reply).as_bytes())
+}

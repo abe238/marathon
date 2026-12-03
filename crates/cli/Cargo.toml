@@ -1,0 +1,20 @@
+[package]
+name = "marathon-cli"
+description = "The `marathon` command"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "marathon"
+path = "src/main.rs"
+
+[dependencies]
+marathon-core.workspace = true
+marathon-power.workspace = true
+marathon-engine.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
