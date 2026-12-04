@@ -1,0 +1,146 @@
+# Ships a release with no human step: push a tag like v0.1.2 (or run this
+# workflow by hand with a tag) and it builds Marathon on an Apple Silicon
+# runner, uploads the GitHub release, then publishes Homebrew, crates.io, npm
+# and PyPI. Each publish skips itself if its secret is missing or that version
+# is already out, so re-running a release is safe.
+#
+# Repo secrets (Settings > Secrets and variables > Actions), set once:
+#   CARGO_REGISTRY_TOKEN  crates.io token with publish-new + publish-update
+#   NPM_TOKEN             npm automation token that can publish marathon-mac
+#   PYPI_API_TOKEN        PyPI token for marathon-mac (or the whole account at first)
+#   HOMEBREW_TAP_TOKEN    GitHub token with contents:write on abe238/homebrew-tap
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release, e.g. v0.1.2 (created at the chosen branch if missing)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      sha: ${{ steps.pkg.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches Cargo.toml
+        id: v
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [ "v$v" = "$TAG" ] || { echo "::error::Tag $TAG does not match Cargo.toml version $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tools
+        run: brew install just librsvg
+      - name: Test
+        run: cargo test --workspace
+      - name: Build app and DMG
+        run: just dmg
+      - name: Package
+        id: pkg
+        run: |
+          COPYFILE_DISABLE=1 tar -C dist -czf dist/Marathon-macos-arm64.tar.gz Marathon.app
+          shasum -a 256 dist/Marathon-macos-arm64.tar.gz | cut -d' ' -f1 > dist/Marathon-macos-arm64.tar.gz.sha256
+          echo "sha=$(cat dist/Marathon-macos-arm64.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
+          dist/Marathon.app/Contents/Helpers/marathon --version
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files="dist/Marathon-macos-arm64.tar.gz dist/Marathon-macos-arm64.tar.gz.sha256 dist/Marathon.dmg dist/Marathon.dmg.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $files --clobber
+          else
+            gh release create "$TAG" $files --target "$GITHUB_SHA" --title "Marathon ${TAG#v}" --generate-notes
+          fi
+
+  homebrew:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update abe238/homebrew-tap
+        env:
+          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          V: ${{ needs.build.outputs.version }}
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::HOMEBREW_TAP_TOKEN not set; skipping Homebrew"; exit 0; fi
+          git clone "https://x-access-token:${TOKEN}@github.com/abe238/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          sed -e "s/@VERSION@/$V/g" -e "s/@SHA256@/$SHA/g" packaging/homebrew/marathon.rb > tap/Formula/marathon.rb
+          cd tap
+          git add Formula/marathon.rb
+          if git diff --cached --quiet; then echo "Formula already at $V"; exit 0; fi
+          git -c user.name="marathon-release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "marathon $V"
+          git push
+
+  crates:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Publish crates (dependencies first)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then echo "::warning::CARGO_REGISTRY_TOKEN not set; skipping crates.io"; exit 0; fi
+          for c in core power sensors engine cli; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -A "marathon-release (github.com/abe238/marathon)" "https://crates.io/api/v1/crates/marathon-$c/$V")
+            if [ "$code" = 200 ]; then echo "marathon-$c $V already published"; continue; fi
+            cargo publish -p "marathon-$c" --no-verify
+          done
+
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Publish marathon-mac
+        working-directory: packaging/npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::warning::NPM_TOKEN not set; skipping npm"; exit 0; fi
+          if npm view "marathon-mac@$V" version >/dev/null 2>&1; then echo "marathon-mac $V already on npm"; exit 0; fi
+          npm version "$V" --no-git-tag-version --allow-same-version
+          npm publish --access public
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Publish marathon-mac
+        working-directory: packaging/pypi
+        env:
+          TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::PYPI_API_TOKEN not set; skipping PyPI"; exit 0; fi
+          if curl -sf "https://pypi.org/pypi/marathon-mac/$V/json" >/dev/null; then echo "marathon-mac $V already on PyPI"; exit 0; fi
+          sed -i "s/^version = .*/version = \"$V\"/" pyproject.toml
+          uv build
+          uv publish --token "$TOKEN"

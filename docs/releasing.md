@@ -1,5 +1,16 @@
 # Releasing
 
+## Automatic (preferred)
+
+Bump `version` in `Cargo.toml`, merge to `main`, then push a tag `vX.Y.Z` on that commit (or run
+the **release** workflow by hand with the tag). `.github/workflows/release.yml` builds Marathon on
+an Apple Silicon runner, uploads the tarball, DMG and checksums to the GitHub release, then
+publishes Homebrew, crates.io, npm and PyPI. Each publish needs its repo secret
+(`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, `NPM_TOKEN`, `PYPI_API_TOKEN`); without one,
+that step is skipped with a warning. Re-running is safe: anything already published is skipped.
+
+## By hand
+
 Run on the Mac that builds Marathon, from a clean `main`. The repo must be public so the
 release downloads work for everyone.
 
