@@ -7,8 +7,10 @@
 # Repo secrets (Settings > Secrets and variables > Actions), set once. Each may
 # carry a _MARATHON_APP suffix (e.g. CARGO_REGISTRY_TOKEN_MARATHON_APP), which wins:
 #   CARGO_REGISTRY_TOKEN  crates.io token with publish-new + publish-update
-#   NPM_TOKEN             npm automation token that can publish marathon-mac
-#   PYPI_API_TOKEN        PyPI token for marathon-mac (or the whole account at first)
+#   NPM_TOKEN             only for the very first npm publish; then use npm Trusted
+#                         Publishing (workflow release.yml) and delete the token
+#   PYPI_API_TOKEN        not needed with a PyPI trusted publisher (project marathon-mac,
+#                         owner abe238, repo marathon, workflow release.yml, no environment)
 #   HOMEBREW_TAP_TOKEN    GitHub token with contents:write on abe238/homebrew-tap
 name: release
 on:
@@ -111,26 +113,41 @@ jobs:
   npm:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # npm Trusted Publishing (OIDC) and provenance
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
+      - name: npm with Trusted Publishing support
+        run: npm install -g npm@latest
       - name: Publish marathon-mac
         working-directory: packaging/npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN_MARATHON_APP || secrets.NPM_TOKEN }}
           V: ${{ needs.build.outputs.version }}
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::warning::Skipped npm: add the NPM_TOKEN_MARATHON_APP (or NPM_TOKEN) repo secret, then re-run this job."; exit 0; fi
           if npm view "marathon-mac@$V" version >/dev/null 2>&1; then echo "marathon-mac $V already on npm"; exit 0; fi
           npm version "$V" --no-git-tag-version --allow-same-version
-          npm publish --access public
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "Publishing with the NPM_TOKEN secret (first publish only; switch to Trusted Publishing after)."
+          elif npm view marathon-mac name >/dev/null 2>&1; then
+            echo "No token: publishing through npm Trusted Publishing (OIDC)."
+          else
+            echo "::warning::Skipped npm: the first publish of marathon-mac needs an NPM_TOKEN_MARATHON_APP secret; after that, set up Trusted Publishing (workflow release.yml) and delete the token."
+            exit 0
+          fi
+          npm publish --access public --provenance
 
   pypi:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # PyPI Trusted Publishing (OIDC)
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -140,8 +157,12 @@ jobs:
           TOKEN: ${{ secrets.PYPI_API_TOKEN_MARATHON_APP || secrets.PYPI_API_TOKEN }}
           V: ${{ needs.build.outputs.version }}
         run: |
-          if [ -z "$TOKEN" ]; then echo "::warning::Skipped PyPI: add the PYPI_API_TOKEN_MARATHON_APP (or PYPI_API_TOKEN) repo secret, then re-run this job."; exit 0; fi
           if curl -sf "https://pypi.org/pypi/marathon-mac/$V/json" >/dev/null; then echo "marathon-mac $V already on PyPI"; exit 0; fi
           sed -i "s/^version = .*/version = \"$V\"/" pyproject.toml
           uv build
-          uv publish --token "$TOKEN"
+          if [ -n "$TOKEN" ]; then
+            uv publish --token "$TOKEN"
+          else
+            echo "No token: publishing through PyPI Trusted Publishing (OIDC). Needs a (pending) trusted publisher: project marathon-mac, owner abe238, repo marathon, workflow release.yml, no environment."
+            uv publish --trusted-publishing always
+          fi
