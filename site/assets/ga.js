@@ -35,19 +35,26 @@
   var REPO = "https://github.com/abe238/marathon";
 
   function start() {
-    /* The install box has no copy button, so count a copy of its text, named by the tool on its first line. */
+    /* Copy buttons on the install options carry a fixed tool name. A hand-selected copy of a command counts too. */
     document.addEventListener("copy", function () {
       var sel = window.getSelection && window.getSelection();
       if (!sel || !sel.anchorNode) return;
       var node = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
-      var box = node && node.closest(".term");
-      if (!box) return;
-      var line = String(sel).replace(/^\s*\$?\s*/, "").split(/\s/)[0];
-      send("copy_install", { command: TOOLS.indexOf(line) >= 0 ? line : "other", location: place(box) });
+      var opt = node && node.closest(".opt");
+      if (!opt) return;
+      var btn = opt.querySelector("[data-copy]");
+      var tool = btn ? btn.getAttribute("data-copy") : "other";
+      send("copy_install", { command: TOOLS.indexOf(tool) >= 0 ? tool : "other", location: place(opt), via: "select" });
     });
     document.addEventListener("click", function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
+      var cp = t.closest("[data-copy]");
+      if (cp) {
+        var tool = cp.getAttribute("data-copy");
+        send("copy_install", { command: TOOLS.indexOf(tool) >= 0 ? tool : "other", location: place(cp), via: "button" });
+        return;
+      }
       var a = t.closest("a[href]");
       if (!a) return;
       var href = a.getAttribute("href");
