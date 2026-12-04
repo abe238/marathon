@@ -7,7 +7,11 @@ the **release** workflow by hand with the tag). `.github/workflows/release.yml` 
 an Apple Silicon runner, uploads the tarball, DMG and checksums to the GitHub release, then
 publishes Homebrew, crates.io, npm and PyPI. Each publish needs its repo secret
 (`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, `NPM_TOKEN`, `PYPI_API_TOKEN`, each optionally with a
-`_MARATHON_APP` suffix, which wins); without one, that job is skipped with a warning naming the secret. Re-running is safe: anything already published is skipped.
+`_MARATHON_APP` suffix, which wins); without one, that job is skipped with a warning naming the secret.
+npm and PyPI prefer Trusted Publishing (OIDC, no token): PyPI needs a trusted publisher for
+project `marathon-mac`, owner `abe238`, repo `marathon`, workflow `release.yml`, no environment;
+npm needs one token for the first publish, then a trusted publisher for the same workflow, after
+which the token can be deleted. Re-running is safe: anything already published is skipped.
 
 ## By hand
 
