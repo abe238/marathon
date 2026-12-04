@@ -801,6 +801,32 @@ const SAFE_AFTER: usize = 3;
 const GIVE_UP_AFTER: usize = 6;
 const CLEAN_RUN: Duration = Duration::from_secs(60);
 
+/// Makes `marathon` work in Terminal for people who dragged the app out
+/// of the DMG. Runs once for each place the app is opened from.
+fn set_up_command() {
+    let Some(helper) = std::env::current_exe()
+        .and_then(|exe| exe.canonicalize())
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.join("Helpers/marathon")))
+    else {
+        return;
+    };
+    let done = store::command_setup_path();
+    if store::load::<std::path::PathBuf>(&done).as_ref() == Some(&helper) {
+        return;
+    }
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let shell = std::env::var("SHELL").unwrap_or_default();
+    match marathon_core::command::set_up(home.as_ref(), &helper, &shell) {
+        Ok(_) => {
+            let _ = store::save(&done, &helper);
+        }
+        Err(e) => eprintln!("Marathon: couldn't set up the marathon command: {e}"),
+    }
+}
+
 fn main() {
     let mtm = MainThreadMarker::new().expect("runs on the main thread");
     let app = NSApplication::sharedApplication(mtm);
@@ -837,6 +863,7 @@ fn main() {
     on_main(Some(walltime_in(CLEAN_RUN)), |_| {
         let _ = store::remove(&store::launches_path());
     });
+    std::thread::spawn(set_up_command);
     controller.watch_world();
     controller.restart_ai();
     controller.evaluate();
