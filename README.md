@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://marathon.abediaz.ai"><b>marathon.abediaz.ai</b></a> ·
-  <a href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg">Download for Mac</a>
+  <a href="#install">Install</a>
   <br><br>
   <a href="https://github.com/abe238/marathon/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/abe238/marathon?color=c8322a"></a>
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
@@ -106,9 +106,18 @@ uvx marathon-mac ai                                      # Python, no install
 cargo install marathon-cli                               # build the command from source
 ```
 
-The curl script puts Marathon in `~/Applications` and the command in `~/.local/bin`, after
-checking the download's checksum. The Download for Mac button gets you the same app: drag it
-to Applications, open it once, and the command works in new Terminal windows too. npm, uv/pipx and cargo give you the command only; the
+The curl line is the easy way: paste it into Terminal and you get the menu bar app in
+`~/Applications` and the command in `~/.local/bin`, checksum checked, with no macOS pop-ups.
+Homebrew is just as smooth.
+
+Rather download the app? Grab [Marathon.dmg](https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg)
+and drag it to Applications. macOS will say it "could not verify Marathon is free of malware"
+(it says that about every free app that skips Apple's $99 a year). Click **Done**, then on
+macOS 15+ go to System Settings > Privacy & Security and click **Open Anyway**; on macOS 14,
+right-click Marathon and choose **Open**. Open it once and the command works in new Terminal
+windows too.
+
+npm, uv/pipx and cargo give you the command only; the
 menu bar app comes with curl and Homebrew.
 
 Homebrew 6 and later ask you to OK each outside tap once. Installing with the full name above

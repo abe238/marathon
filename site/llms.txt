@@ -4,7 +4,7 @@
 
 - Source: https://github.com/abe238/marathon
 - Install (app + command): `curl -fsSL https://marathon.abediaz.ai/install.sh | sh` or `brew install abe238/tap/marathon`
-- Download the app: https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg (not notarized: the first open needs System Settings > Privacy & Security > Open Anyway on macOS 15+, or right-click > Open on macOS 14)
+- Fallback, download the app: https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg (prefer the install lines above, which skip the macOS warning; the DMG is not notarized: the first open needs System Settings > Privacy & Security > Open Anyway on macOS 15+, or right-click > Open on macOS 14. The app links the command into ~/.local/bin the first time it opens)
 - `marathon on`, `marathon on 2h`, `marathon on until 6pm`: keep awake (also 45m, 90 for minutes, 17:30). Without a time, until `marathon off`.
 - `marathon off`: let the Mac sleep again. `marathon status` says what it is doing (`--json` for scripts).
 - `marathon while COMMAND`: keep awake only while COMMAND runs; returns its exit code. Use this around long agent runs, builds and backups, e.g. `marathon while claude` (awake for the whole Claude Code session) or `marathon while npm run build`.
