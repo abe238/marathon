@@ -37,7 +37,7 @@ jobs:
     runs-on: macos-15
     outputs:
       version: ${{ steps.v.outputs.version }}
-      sha: ${{ steps.pkg.outputs.sha }}
+      sha: ${{ steps.existing.outputs.sha || steps.pkg.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches Cargo.toml
@@ -46,27 +46,46 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           [ "v$v" = "$TAG" ] || { echo "::error::Tag $TAG does not match Cargo.toml version $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Is this version already released?
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Published files must never change under the same version: Homebrew, npm and PyPI
+          # pin their checksums. A re-run reuses what is already released and only retries
+          # the publish jobs.
+          if gh release download "$TAG" -p Marathon-macos-arm64.tar.gz.sha256 -D existing 2>/dev/null; then
+            echo "Release $TAG already has its files; reusing them."
+            echo "sha=$(cat existing/Marathon-macos-arm64.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.existing.outputs.released != 'true'
       - name: Tools
+        if: steps.existing.outputs.released != 'true'
         run: brew install just librsvg
       - name: Test
+        if: steps.existing.outputs.released != 'true'
         run: cargo test --workspace
       - name: Build app and DMG
+        if: steps.existing.outputs.released != 'true'
         run: just dmg
       - name: Package
         id: pkg
+        if: steps.existing.outputs.released != 'true'
         run: |
           COPYFILE_DISABLE=1 tar -C dist -czf dist/Marathon-macos-arm64.tar.gz Marathon.app
           shasum -a 256 dist/Marathon-macos-arm64.tar.gz | cut -d' ' -f1 > dist/Marathon-macos-arm64.tar.gz.sha256
           echo "sha=$(cat dist/Marathon-macos-arm64.tar.gz.sha256)" >> "$GITHUB_OUTPUT"
           dist/Marathon.app/Contents/Helpers/marathon --version
       - name: GitHub release
+        if: steps.existing.outputs.released != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           files="dist/Marathon-macos-arm64.tar.gz dist/Marathon-macos-arm64.tar.gz.sha256 dist/Marathon.dmg dist/Marathon.dmg.sha256"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" $files --clobber
+            gh release upload "$TAG" $files
           else
             gh release create "$TAG" $files --target "$GITHUB_SHA" --title "Marathon ${TAG#v}" --generate-notes
           fi
