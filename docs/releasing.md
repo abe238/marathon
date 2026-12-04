@@ -7,7 +7,7 @@ the **release** workflow by hand with the tag). `.github/workflows/release.yml` 
 an Apple Silicon runner, uploads the tarball, DMG and checksums to the GitHub release, then
 publishes Homebrew, crates.io, npm and PyPI. Each publish needs its repo secret
 (`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, `NPM_TOKEN`, `PYPI_API_TOKEN`); without one,
-that step is skipped with a warning. Re-running is safe: anything already published is skipped.
+that job fails with a message saying which secret to add. Re-running is safe: anything already published is skipped.
 
 ## By hand
 
