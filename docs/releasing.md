@@ -6,8 +6,8 @@ Bump `version` in `Cargo.toml`, merge to `main`, then push a tag `vX.Y.Z` on tha
 the **release** workflow by hand with the tag). `.github/workflows/release.yml` builds Marathon on
 an Apple Silicon runner, uploads the tarball, DMG and checksums to the GitHub release, then
 publishes Homebrew, crates.io, npm and PyPI. Each publish needs its repo secret
-(`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, `NPM_TOKEN`, `PYPI_API_TOKEN`); without one,
-that job fails with a message saying which secret to add. Re-running is safe: anything already published is skipped.
+(`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, `NPM_TOKEN`, `PYPI_API_TOKEN`, each optionally with a
+`_MARATHON_APP` suffix, which wins); without one, that job is skipped with a warning naming the secret. Re-running is safe: anything already published is skipped.
 
 ## By hand
 
