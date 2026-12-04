@@ -10,6 +10,9 @@ but it isn't from the App Store, so macOS checks with you once:
 
 After that it opens like any other app. Look for the shoe in your menu bar.
 
+The marathon command comes with it. Once Marathon has opened, open a new
+Terminal window and try: marathon status
+
 Prefer the terminal? This skips the extra click:
   curl -fsSL https://marathon.abediaz.ai/install.sh | sh
 

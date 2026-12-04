@@ -107,7 +107,8 @@ cargo install marathon-cli                               # build the command fro
 ```
 
 The curl script puts Marathon in `~/Applications` and the command in `~/.local/bin`, after
-checking the download's checksum. npm, uv/pipx and cargo give you the command only; the
+checking the download's checksum. The Download for Mac button gets you the same app: drag it
+to Applications, open it once, and the command works in new Terminal windows too. npm, uv/pipx and cargo give you the command only; the
 menu bar app comes with curl and Homebrew.
 
 Rather build it yourself? You need [Rust](https://rustup.rs), Apple's Command Line Tools
@@ -136,6 +137,10 @@ just install
 - The menu bar app and the command talk over a private local connection only your user
   account can open. With no app running, the command starts a tiny helper that leaves on its
   own when you're done.
+- The command lives inside the app. The first time you open the app from a new place, it links
+  `~/.local/bin/marathon` to it, and if no shell profile mentions `~/.local/bin`, it adds one
+  marked line to `~/.zprofile` (or `~/.bash_profile` for bash). It leaves Homebrew installs and
+  any other `marathon` command alone.
 
 | Folder | What's inside |
 |---|---|

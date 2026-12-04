@@ -21,6 +21,11 @@ pub fn state_path() -> PathBuf {
     support_dir().join("state.json")
 }
 
+/// Where the app last set up the `marathon` command from.
+pub fn command_setup_path() -> PathBuf {
+    support_dir().join("command.json")
+}
+
 pub fn launches_path() -> PathBuf {
     support_dir().join("launches.json")
 }

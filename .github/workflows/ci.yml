@@ -13,3 +13,13 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy -p marathon-core --all-targets -- -D warnings
       - run: cargo test -p marathon-core
+  macos:
+    # The app and the parts that talk to macOS only build on a Mac.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
