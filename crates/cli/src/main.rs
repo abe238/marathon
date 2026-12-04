@@ -107,6 +107,27 @@ agents or just local AI, in the menu bar app's Triggers window.
     })
 }
 
+/// `println!` that exits quietly when the reader goes away, as in
+/// `marathon status | head -1`, instead of panicking on a broken pipe.
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if writeln!(std::io::stdout(), $($arg)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
+/// `print!` with the same broken-pipe handling as [`say!`].
+macro_rules! say_raw {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        if write!(std::io::stdout(), $($arg)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(args) {
@@ -143,7 +164,7 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             "--json" => json = true,
             "-h" | "--help" => help = true,
             "-V" | "--version" => {
-                println!("marathon {}", env!("CARGO_PKG_VERSION"));
+                say!("marathon {}", env!("CARGO_PKG_VERSION"));
                 return Ok(ExitCode::SUCCESS);
             }
             "__serve" => serve(args.get(1).map(String::as_str)),
@@ -158,7 +179,7 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
             _ if command.is_some() => Some("while"),
             _ => None,
         };
-        print!("{}", topic.and_then(command_help).unwrap_or(HELP));
+        say_raw!("{}", topic.and_then(command_help).unwrap_or(HELP));
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(command) = command {
@@ -192,16 +213,16 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         other => return Err(format!("unknown command {other:?}; see --help")),
     };
     if json {
-        println!(
+        say!(
             "{}",
             serde_json::to_string_pretty(&status).map_err(|e| e.to_string())?
         );
     } else {
-        println!("{}", describe(&status));
+        say!("{}", describe(&status));
         if verb == "status" {
             let rules = store::load::<Rules>(&store::rules_path()).unwrap_or_default();
             if let Some(ai) = ai_summary(&rules) {
-                println!("{ai}");
+                say!("{ai}");
             }
         }
     }
@@ -245,16 +266,16 @@ fn set_ai(on: bool) -> Result<ExitCode, String> {
     let app_running =
         matches!(ask(&Request::RulesChanged)?, Some(s) if s.holder == Some(Holder::App));
     if !on {
-        println!("AI-aware mode is off.");
+        say!("AI-aware mode is off.");
     } else if app_running {
-        println!("AI-aware mode is on: the Mac stays awake while AI agents or local models work.");
+        say!("AI-aware mode is on: the Mac stays awake while AI agents or local models work.");
     } else if open_app() {
-        println!(
+        say!(
             "AI-aware mode is on. Opened the Marathon menu bar app, which keeps the Mac awake \
              while AI agents or local models work."
         );
     } else {
-        println!(
+        say!(
             "AI-aware mode is on, and works while the Marathon menu bar app runs. To watch \
              from this terminal instead, run `marathon ai watch`."
         );
@@ -332,7 +353,7 @@ fn start_holder(req: &Request) -> Result<Status, String> {
 /// until no session is left.
 fn serve(first: Option<&str>) -> ! {
     let reply_and_exit = |reply: Reply| -> ! {
-        print!("{}", to_line(&reply));
+        say_raw!("{}", to_line(&reply));
         let _ = std::io::stdout().flush();
         std::process::exit(0)
     };
@@ -358,7 +379,7 @@ fn serve(first: Option<&str>) -> ! {
         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => reply_and_exit(forward(&req)),
         Err(e) => reply_and_exit(Err(format!("can't serve: {e}"))),
     };
-    print!("{}", to_line(&engine.handle(req)));
+    say_raw!("{}", to_line(&engine.handle(req)));
     let _ = std::io::stdout().flush();
     loop {
         server.quiesce(|| {
@@ -425,7 +446,7 @@ fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
     let settings = ai_settings();
     let mut watch = ai::Watch::new(settings);
     let mut held: Option<(Assertion, String)> = None;
-    println!(
+    say!(
         "Watching for AI at work (Ctrl-C to stop). {}. The Mac may sleep after {} with AI \
          tools quiet and the Mac under {:.0}% CPU.",
         mode.describe(),
@@ -441,11 +462,11 @@ fn watch_ai(mode: Mode) -> Result<ExitCode, String> {
                     let name = format!("Marathon (ai): {} while {r}", mode.describe());
                     let a =
                         Assertion::new(mode.assertion_type(), &name).map_err(|e| e.to_string())?;
-                    println!("{clock}  awake: {r}");
+                    say!("{clock}  awake: {r}");
                     Some((a, r))
                 }
                 None => {
-                    println!(
+                    say!(
                         "{clock}  quiet for {}: the Mac may sleep",
                         format_remaining(settings.grace)
                     );
@@ -466,30 +487,30 @@ fn check_ai() -> Result<ExitCode, String> {
     std::thread::sleep(gap);
     let after = activity::ai_processes();
     if after.is_empty() {
-        println!("No AI tools running.");
+        say!("No AI tools running.");
     }
     for s in &after {
         let pct = watch.share(s, gap) * 100.0;
-        println!("{:<15} pid {:<7} {pct:5.1}% CPU", s.tool.label, s.pid);
+        say!("{:<15} pid {:<7} {pct:5.1}% CPU", s.tool.label, s.pid);
     }
     let gpu = activity::gpu_utilization();
     if let Some(g) = gpu {
-        println!("{:<27} {g:4}% busy", "GPU");
+        say!("{:<27} {g:4}% busy", "GPU");
     }
     let cpu = activity::cpu_ticks();
     if let Some(share) = cpu.and_then(|c| watch.system_share(c)) {
-        println!("{:<27} {:4.0}% of all cores", "Whole Mac", share * 100.0);
+        say!("{:<27} {:4.0}% of all cores", "Whole Mac", share * 100.0);
     }
     let now = activity::now();
     match watch.sample(now, &after, gpu, cpu) {
-        Some(r) => println!(
+        Some(r) => say!(
             "AI-aware mode would keep the Mac awake: {r}. It may sleep after {} of quiet \
              (AI tools idle, the Mac under {:.0}% CPU); countdown now: {}.",
             format_remaining(settings.grace),
             settings.idle_cpu * 100.0,
             watch.countdown(now).map_or("-".into(), format_remaining)
         ),
-        None => println!("AI-aware mode would let the Mac sleep."),
+        None => say!("AI-aware mode would let the Mac sleep."),
     }
     Ok(ExitCode::SUCCESS)
 }

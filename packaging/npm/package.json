@@ -1,6 +1,6 @@
 {
   "name": "marathon-mac",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Keep your Mac awake while AI agents and local models work. The marathon command, prebuilt.",
   "homepage": "https://marathon.abediaz.ai",
   "repository": { "type": "git", "url": "git+https://github.com/abe238/marathon.git" },

@@ -22,7 +22,8 @@ release downloads work for everyone.
    `Marathon-macos-arm64.tar.gz`, `Marathon.dmg` (from `just dmg`) and their `.sha256` files
    to a GitHub release `vX.Y.Z`, and writes
    `dist/marathon.rb`.
-3. Homebrew: copy `dist/marathon.rb` to `Formula/marathon.rb` in `abe238/homebrew-tap`.
+3. Homebrew: copy `dist/marathon.rb` to `Casks/marathon.rb` in `abe238/homebrew-tap` (a cask, so it
+   needs no Command Line Tools; remove any old `Formula/marathon.rb`).
 4. `just publish-crates` (crates.io, `cargo install marathon-cli`).
 5. `just publish-npm` (npm, `npx marathon-mac`).
 6. `just publish-pypi` (PyPI, `uvx marathon-mac`).

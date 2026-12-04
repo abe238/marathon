@@ -124,6 +124,9 @@ Homebrew 6 and later ask you to OK each outside tap once. Installing with the fu
 does that for Marathon. If Homebrew still says `abe238/tap` isn't trusted (usually because you
 added the tap before), run `brew trust abe238/tap` once and the notice goes away. To update
 later: `brew upgrade abe238/tap/marathon` (plain `marathon` is also the name of a game in Homebrew).
+Homebrew puts the app in Applications and needs no Command Line Tools. Installed Marathon with
+Homebrew before 0.1.5? Switch once with
+`brew uninstall --formula marathon && brew install abe238/tap/marathon`.
 
 Rather build it yourself? You need [Rust](https://rustup.rs), Apple's Command Line Tools
 (`xcode-select --install`), and `brew install just librsvg`. Then:
