@@ -1,0 +1,44 @@
+name: cask-probe
+on: push
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [fresh, from-formula]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash {0}
+        run: |
+          set -x
+          brew update >/dev/null 2>&1; brew --version
+          if [ "${{ matrix.way }}" = from-formula ]; then
+            brew install abe238/tap/marathon; marathon --version
+          else
+            brew tap abe238/tap
+          fi
+          T=$(brew --repo abe238/tap)
+          SHA=$(curl -fsSL https://github.com/abe238/marathon/releases/download/v0.1.4/Marathon-macos-arm64.tar.gz.sha256)
+          mkdir -p "$T/Casks"
+          sed -e "s/@VERSION@/0.1.4/g" -e "s/@SHA256@/$SHA/g" packaging/homebrew/marathon-cask.rb > "$T/Casks/marathon.rb"
+          git -C "$T" rm -q Formula/marathon.rb
+          echo '{ "marathon": "abe238/tap/marathon" }' > "$T/tap_migrations.json"
+          git -C "$T" add -A; git -C "$T" -c user.name=x -c user.email=x@x commit -qm probe
+          brew style --cask "$T/Casks/marathon.rb"; brew audit --cask abe238/tap/marathon 2>&1 | tail -5
+          echo "=== install/upgrade"
+          if [ "${{ matrix.way }}" = from-formula ]; then
+            brew upgrade 2>&1 | grep -iv "^  \|->\|Pouring\|Fetching\|Downloading\|Bottle"
+            brew list --versions marathon; brew list --cask --versions marathon
+            brew install abe238/tap/marathon 2>&1
+          else
+            brew install abe238/tap/marathon 2>&1
+          fi
+          echo "=== result"
+          brew list --cask --versions 2>&1 | grep -i marathon
+          ls -d /Applications/Marathon.app && echo app-in-Applications
+          xattr -l /Applications/Marathon.app | head -3; echo "xattr done"
+          which -a marathon; marathon --version; marathon status | head -1; echo "pipe rc=$?"
+          brew doctor 2>&1 | grep -i -A3 "trust\|marathon"
+          echo "=== uninstall"
+          brew uninstall --cask abe238/tap/marathon 2>&1; ls /Applications | grep -i marathon; which marathon || echo gone
