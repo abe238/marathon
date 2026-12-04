@@ -257,7 +257,7 @@ until 18:00). Held by the Marathon menu bar app.</span>
   <div class="in">
     <h2>Questions.</h2>
     <details><summary>Isn't this what <code>caffeinate</code> does?</summary><p>Same idea. Marathon adds a menu bar switch, times like "until 6pm", triggers, and one switch shared by the app and the terminal.</p></details>
-    <details><summary>How do I know it's working?</summary><p>Look at the menu bar: a runner means on. Nerds can run <code>pmset -g assertions</code> and see Marathon listed.</p></details>
+    <details><summary>How do I know it's working?</summary><p>Look at the menu bar: a runner means on. Nerds can run <code>pmset -g</code> in Terminal and look for "prevented by Marathon", or <code>pmset -g assertions</code> for the full list.</p></details>
     <details><summary>Does it use battery?</summary><p>Marathon itself uses next to nothing. Keeping a Mac awake does use power; that's the point. Add <code>--display-sleep-ok</code> to let the screen sleep, or set a battery cut-off so a forgotten run can't drain you.</p></details>
     <details><summary>Why Rust?</summary><p>Small, fast, no runtime, and a compiler that catches the 3 a.m. bugs before your agent writes them.</p></details>
   </div>
