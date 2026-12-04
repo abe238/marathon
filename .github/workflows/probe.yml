@@ -5,20 +5,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [plain, trust-tap-first, trust-formula-first]
+        way: [tapped-before, tapped-before-then-trust]
     runs-on: macos-15
     steps:
       - run: brew update >/dev/null 2>&1; brew --version
       - run: |
           set -x
-          case "${{ matrix.way }}" in
-            trust-tap-first) brew trust abe238/tap; echo "exit=$?" ;;
-            trust-formula-first) brew trust --formula abe238/tap/marathon; echo "exit=$?" ;;
-          esac
-          brew install abe238/tap/marathon; echo "install exit=$?"
-          brew trust; brew untrust | grep -i abe238
-          brew info marathon 2>&1 | head -3
-          brew upgrade 2>&1 | tail -5
-          brew doctor 2>&1 | grep -i -A3 trust
+          brew tap abe238/tap
+          [ "${{ matrix.way }}" = tapped-before-then-trust ] && brew trust abe238/tap
+          brew install abe238/tap/marathon 2>&1 | grep -iv "pouring\|fetching\|downloading"
+          echo "--- upgrade"; brew upgrade --formula 2>&1 | grep -i "trust\|abe238\|warn\|error"
+          echo "--- outdated"; brew outdated 2>&1 | grep -i "trust\|abe238\|warn\|error"
+          echo "--- upgrade abe"; brew upgrade abe238/tap/marathon 2>&1
+          echo "--- doctor"; brew doctor 2>&1 | grep -i -A3 trust
           which marathon; marathon --version
         shell: bash {0}
