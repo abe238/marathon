@@ -7,7 +7,7 @@
 - Download the app: https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg (not notarized: the first open needs System Settings > Privacy & Security > Open Anyway on macOS 15+, or right-click > Open on macOS 14)
 - `marathon on`, `marathon on 2h`, `marathon on until 6pm`: keep awake (also 45m, 90 for minutes, 17:30). Without a time, until `marathon off`.
 - `marathon off`: let the Mac sleep again. `marathon status` says what it is doing (`--json` for scripts).
-- `marathon while COMMAND`: keep awake only while COMMAND runs; returns its exit code. Use this around long agent runs, builds and backups, e.g. `marathon while claude "fix the tests"`.
+- `marathon while COMMAND`: keep awake only while COMMAND runs; returns its exit code. Use this around long agent runs, builds and backups, e.g. `marathon while claude` (awake for the whole Claude Code session) or `marathon while npm run build`.
 - `marathon ai on` / `marathon ai off`: stay awake while AI agents or local models are working; `marathon ai check` shows what it sees.
 - `--display-sleep-ok` (with `on` or `while`): let the screen sleep, keep the Mac awake.
 - Older forms still work: `marathon -- COMMAND`, `-s`, `marathon toggle`.
