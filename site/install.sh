@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://marathon.abediaz.ai/install.sh | sh
 #
-# Set MARATHON_VERSION=0.1.1 to pin a version.
+# Set MARATHON_VERSION=0.1.2 to pin a version.
 set -eu
 
 repo="abe238/marathon"
