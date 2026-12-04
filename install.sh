@@ -36,6 +36,18 @@ got=$(shasum -a 256 "$tmp/$asset" | cut -d' ' -f1)
 tar -xzf "$tmp/$asset" -C "$tmp"
 [ -d "$tmp/Marathon.app" ] || die "the download did not contain Marathon.app"
 
+# Updating? Note any running session, so quitting the old app doesn't end it.
+resume=""
+if [ -x "$HOME/.local/bin/marathon" ] && st=$("$HOME/.local/bin/marathon" status --json 2>/dev/null); then
+  field() { printf '%s' "$st" | plutil -extract "$1" raw -o - - 2>/dev/null; }
+  mode=$(field session.mode)
+  if [ -n "$mode" ]; then
+    left=$(field remaining_secs)
+    case "$left" in ''|*[!0-9]*) resume="on" ;; *) resume="on ${left}s" ;; esac
+    [ "$mode" = system ] && resume="$resume --display-sleep-ok"
+  fi
+fi
+
 osascript -e 'quit app id "com.github.abe238.marathon"' >/dev/null 2>&1 || true
 pkill -x Marathon >/dev/null 2>&1 || true
 
@@ -45,6 +57,9 @@ mv "$tmp/Marathon.app" "$HOME/Applications/Marathon.app"
 # curl does not mark downloads as quarantined, but clear it anyway so the app opens with no prompt.
 xattr -dr com.apple.quarantine "$HOME/Applications/Marathon.app" 2>/dev/null || true
 ln -sf "$HOME/Applications/Marathon.app/Contents/Helpers/marathon" "$HOME/.local/bin/marathon"
+# A helper holds the session until the new app takes it over.
+# shellcheck disable=SC2086
+[ -n "$resume" ] && "$HOME/.local/bin/marathon" $resume >/dev/null 2>&1 || true
 open "$HOME/Applications/Marathon.app"
 
 say "Installed. Look for the shoe in your menu bar."
