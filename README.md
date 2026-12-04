@@ -1,6 +1,17 @@
-# Marathon
+<p align="center">
+  <img src="docs/images/banner.png" width="100%" alt="Marathon for Mac. Built for the long run, the long-horizon agent run. Keeps your Mac awake while your agents work, then lets it sleep.">
+</p>
 
-**Built for the long run, the long-horizon agent run.**
+<p align="center">
+  <a href="https://marathon.abediaz.ai"><b>marathon.abediaz.ai</b></a> ·
+  <a href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg">Download for Mac</a>
+  <br><br>
+  <a href="https://github.com/abe238/marathon/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/abe238/marathon?color=c8322a"></a>
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
+  <img alt="macOS 14 or later, Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20Silicon-black">
+</p>
+
+# Marathon
 
 You kicked off a four-hour agent run and went to get a $9 matcha. Your Mac went to sleep.
 Your agent died at 61% context. The demo is at 3.
@@ -39,6 +50,14 @@ A crash releases the hold, then Marathon is back in seconds with the same sessio
 Click the icon to turn it on or off. Right-click for the rest: timers, "let the screen
 sleep", AI agents and Local AI, start at login, and triggers (pick apps straight from your
 Applications folder).
+
+<p align="center">
+  <img src="docs/images/menu.png" width="337" alt="The Marathon menu: Mac and screen stay awake, no end time. Turn Off, Keep Awake, Awake While AI Agents Work (checked), Awake While Local AI Works (checked), Let Screen Turn Off, Clicking the Icon Turns On, Turn On When Marathon Opens (checked), Triggers, Open at Login (checked), About Marathon, Quit Marathon.">
+</p>
+
+<p align="center">
+  <img src="docs/images/menu-bar-icons.png" width="708" alt="Menu bar icons: a shoe means off, a runner means on, a stopwatch with 1:05 means on with a timer.">
+</p>
 
 | Icon | Means |
 |---|---|
