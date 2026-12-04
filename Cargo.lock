@@ -101,7 +101,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "marathon-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dispatch2",
  "jiff",
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "marathon-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "marathon-core",
  "marathon-engine",
@@ -128,7 +128,7 @@ dependencies = [
 
 [[package]]
 name = "marathon-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "serde",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "marathon-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dispatch2",
  "jiff",
@@ -149,11 +149,11 @@ dependencies = [
 
 [[package]]
 name = "marathon-power"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "marathon-sensors"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "marathon-core",
 ]
