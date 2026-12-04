@@ -10,6 +10,10 @@ but it isn't from the App Store, so macOS checks with you once:
 
 After that it opens like any other app. Look for the shoe in your menu bar.
 
+The marathon command comes with it: once Marathon has opened from Applications, it is
+in ~/.local/bin. If your terminal says "command not found", add that folder to your PATH:
+  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+
 Prefer the terminal? This skips the extra click:
   curl -fsSL https://marathon.abediaz.ai/install.sh | sh
 

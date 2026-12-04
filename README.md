@@ -110,6 +110,13 @@ The curl script puts Marathon in `~/Applications` and the command in `~/.local/b
 checking the download's checksum. npm, uv/pipx and cargo give you the command only; the
 menu bar app comes with curl and Homebrew.
 
+The app from the [DMG](https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg)
+puts the command in `~/.local/bin` too, the first time it opens from Applications.
+
+Homebrew 7 only loads formulae from taps you trust. `brew install abe238/tap/marathon` trusts
+Marathon's formula for you (it prints `Trusted formula abe238/tap/marathon`), and nothing else in
+the tap. Always use the full name: plain `marathon` in Homebrew is an unrelated game.
+
 Rather build it yourself? You need [Rust](https://rustup.rs), Apple's Command Line Tools
 (`xcode-select --install`), and `brew install just librsvg`. Then:
 

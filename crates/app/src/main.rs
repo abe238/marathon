@@ -2,6 +2,7 @@
 //! click the icon to toggle, right-click (or Option/Control-click) for
 //! the menu. The `marathon` CLI talks to this app over the engine's socket.
 
+mod cli_link;
 mod prefs;
 mod settings;
 mod triggers;
@@ -833,6 +834,7 @@ fn main() {
         let _ = c.set(controller.clone());
     });
     settings::migrate_open_at_login();
+    cli_link::ensure();
     controller.resume(saved, launches >= SAFE_AFTER);
     on_main(Some(walltime_in(CLEAN_RUN)), |_| {
         let _ = store::remove(&store::launches_path());
