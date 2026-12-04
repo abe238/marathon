@@ -13,15 +13,15 @@ cask "marathon" do
   homepage "https://marathon.abediaz.ai"
 
   depends_on arch: :arm64
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Marathon.app"
   binary "#{appdir}/Marathon.app/Contents/Helpers/marathon"
 
-  postflight do
-    system_command "/usr/bin/xattr",
-                   args: ["-dr", "com.apple.quarantine", "#{appdir}/Marathon.app"],
-                   must_succeed: false
+  postflight_steps do
+    run "/usr/bin/xattr",
+        args:         ["-dr", "com.apple.quarantine", "{{appdir}}/Marathon.app"],
+        must_succeed: false
   end
 
   uninstall quit:      "com.github.abe238.marathon",
