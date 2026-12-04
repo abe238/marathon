@@ -12,8 +12,9 @@ Marathon fixes that. It keeps your Mac awake while your agents cook and your loc
 hot, then lets it sleep when they're done. Menu bar app plus a command. Free. No waitlist.
 
 ```
-marathon while claude "fix the flaky test"   # awake exactly as long as the agent cooks
-marathon on 2h                               # or just: stay up for two hours
+marathon while claude          # awake for your whole Claude Code session
+marathon while npm run build   # awake until the build finishes
+marathon on 2h                 # or just: stay up for two hours
 ```
 
 ## Why Marathon

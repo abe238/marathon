@@ -28,8 +28,9 @@ marathon: keep your Mac awake.
   marathon off                 let the Mac sleep again
   marathon status              say what Marathon is doing
 
-  marathon while COMMAND       stay awake while a command runs, e.g.
-                               marathon while claude \"fix the tests\"
+  marathon while COMMAND       stay awake while a command runs, then stop:
+    marathon while claude          for your whole Claude Code session
+    marathon while npm run build   until the build finishes
 
   marathon ai on               stay awake while AI agents or local models work
   marathon ai off              stop doing that
@@ -82,8 +83,9 @@ marathon while COMMAND
 Run COMMAND and keep the Mac awake until it finishes. Marathon passes on the
 command's exit code, and if Marathon is stopped the Mac may sleep again.
 
-  marathon while claude \"fix the tests\"
-  marathon while cargo build
+  marathon while claude              for your whole Claude Code session
+  marathon while npm run build       until the build finishes
+  marathon while ollama pull llama3  until the model has downloaded
   marathon while --display-sleep-ok rsync -a ~/Photos /Volumes/Backup
 "
         }
