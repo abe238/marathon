@@ -49,6 +49,12 @@ nav a:hover{opacity:1;text-decoration:underline}
 .btn.w{background:#fff;color:#141416}
 .btn.o{border:1.5px solid rgba(255,255,255,.7);color:#fff}
 .btn:hover{transform:translateY(-1px)}
+.btn.k{background:var(--ink);color:var(--bg)}
+.meta{font-size:13px;opacity:.8;margin:8px 0 0}
+.first{font-size:14px;color:var(--mute);margin-top:14px}
+.first ol{margin:.4em 0 0;padding-left:1.2em}
+.first li{margin:.2em 0}
+.first b{color:var(--ink)}
 .track{margin-top:clamp(28px,4vw,48px)}
 .fig{position:relative;height:clamp(250px,26vw,300px)}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%}
@@ -126,7 +132,8 @@ footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 marathon -- claude "fix tests"
 <span class="c"># or just: stay up two hours</span>
 marathon on 2h</pre></div>
-        <div class="btns"><a class="btn w" href="https://github.com/abe238/marathon">Star on GitHub</a><a class="btn o" href="#install">Install in a minute</a></div>
+        <div class="btns"><a class="btn w" href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg" data-download>Download for Mac</a><a class="btn o" href="#install">Install in one line</a><a class="btn o" href="https://github.com/abe238/marathon">Star on GitHub</a></div>
+        <p class="meta">Apple Silicon · macOS 14+ · 0.1.0</p>
       </div>
       <div>
         <div class="menu" role="img" aria-label="Sample menu: Marathon is on, kept awake by Claude Code and ollama">
@@ -216,8 +223,14 @@ until 18:00). Held by the Marathon menu bar app.</span>
   <div class="in split">
     <div>
       <h2>Install in one line. Faster than npm install.</h2>
-      <p>The curl line installs the menu bar app and the <code>marathon</code> command, after checking the download's checksum. Homebrew does both too. npm, uv and cargo give you just the command, which is all your agent needs.</p>
+      <p>The curl line is the zero-friction way: it installs the menu bar app and the <code>marathon</code> command, checks the download's checksum, and macOS asks you nothing. Homebrew does both too. npm, uv and cargo give you just the command, which is all your agent needs.</p>
       <p>Apple Silicon, macOS 14 or later. Prefer to read it first? It's all on GitHub, Apache 2.0.</p>
+      <div class="btns"><a class="btn k" href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg" data-download>Download for Mac</a></div>
+      <p class="meta">Apple Silicon · macOS 14+ · 0.1.0 · drag it to Applications</p>
+      <div class="first"><b>Downloaded it? Opening it the first time takes one extra click.</b> Marathon isn't from the App Store, so macOS checks with you once:
+        <ol><li><b>macOS 15 or later:</b> open Marathon, then go to System Settings, Privacy &amp; Security, and click <b>Open Anyway</b>.</li>
+        <li><b>macOS 14:</b> right-click Marathon in Applications and choose <b>Open</b>.</li></ol>
+        After that it opens like any other app. The curl and brew installs skip this step.</div>
     </div>
     <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> curl -fsSL https://marathon.abediaz.ai/install.sh | sh
 <span class="ok">Installed. Look for the shoe in your menu bar.</span>

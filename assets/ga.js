@@ -51,7 +51,8 @@
       var a = t.closest("a[href]");
       if (!a) return;
       var href = a.getAttribute("href");
-      if (href === REPO || href.indexOf(REPO + "/") === 0) send("repo_click", { location: place(a) });
+      if (a.hasAttribute("data-download")) send("download_click", { location: place(a) });
+      else if (href === REPO || href.indexOf(REPO + "/") === 0) send("repo_click", { location: place(a) });
     });
 
     /* Which sections people reach: each one is reported once per page view. */
