@@ -95,13 +95,31 @@ install: bundle
 asset := "Marathon-macos-arm64.tar.gz"
 
 # Package dist/Marathon.app, publish a GitHub release, and fill in the Homebrew formula.
-release: bundle
+# makehybrid + convert need no mounted volume (mounting can be blocked for tools on
+# macOS 27), so the window keeps Finder's default layout.
+# Build dist/Marathon.dmg: Marathon.app, an Applications link and a first-open note.
+dmg: bundle
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stage=dist/dmg-stage
+    rm -rf "$stage" dist/Marathon.dmg dist/Marathon-raw.dmg
+    mkdir -p "$stage"
+    cp -R "{{app}}" "$stage/"
+    ln -s /Applications "$stage/Applications"
+    cp "packaging/dmg/Read me first.txt" "$stage/"
+    hdiutil makehybrid -hfs -hfs-volume-name Marathon -default-volume-name Marathon -o dist/Marathon-raw.dmg "$stage"
+    hdiutil convert dist/Marathon-raw.dmg -format UDZO -o dist/Marathon.dmg
+    rm -rf "$stage" dist/Marathon-raw.dmg
+    shasum -a 256 dist/Marathon.dmg | cut -d' ' -f1 > dist/Marathon.dmg.sha256
+    echo "built dist/Marathon.dmg"
+
+release: bundle dmg
     #!/usr/bin/env bash
     set -euo pipefail
     v={{version}}
     COPYFILE_DISABLE=1 tar -C dist -czf "dist/{{asset}}" Marathon.app
     shasum -a 256 "dist/{{asset}}" | cut -d' ' -f1 > "dist/{{asset}}.sha256"
-    gh release create "v$v" "dist/{{asset}}" "dist/{{asset}}.sha256" --title "Marathon $v" --generate-notes
+    gh release create "v$v" "dist/{{asset}}" "dist/{{asset}}.sha256" dist/Marathon.dmg dist/Marathon.dmg.sha256 --title "Marathon $v" --generate-notes
     sed -e "s/@VERSION@/$v/g" -e "s/@SHA256@/$(cat dist/{{asset}}.sha256)/g" packaging/homebrew/marathon.rb > dist/marathon.rb
     echo "released v$v; copy dist/marathon.rb to abe238/homebrew-tap Formula/marathon.rb"
 

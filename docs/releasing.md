@@ -5,7 +5,8 @@ release downloads work for everyone.
 
 1. Bump `version` in `Cargo.toml` (and nothing else; the recipes copy it everywhere).
 2. `just release`: builds and signs `Marathon.app`, uploads
-   `Marathon-macos-arm64.tar.gz` and its `.sha256` to a GitHub release `vX.Y.Z`, and writes
+   `Marathon-macos-arm64.tar.gz`, `Marathon.dmg` (from `just dmg`) and their `.sha256` files
+   to a GitHub release `vX.Y.Z`, and writes
    `dist/marathon.rb`.
 3. Homebrew: copy `dist/marathon.rb` to `Formula/marathon.rb` in `abe238/homebrew-tap`.
 4. `just publish-crates` (crates.io, `cargo install marathon-cli`).

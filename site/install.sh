@@ -42,6 +42,8 @@ pkill -x Marathon >/dev/null 2>&1 || true
 mkdir -p "$HOME/Applications" "$HOME/.local/bin"
 rm -rf "$HOME/Applications/Marathon.app"
 mv "$tmp/Marathon.app" "$HOME/Applications/Marathon.app"
+# curl does not mark downloads as quarantined, but clear it anyway so the app opens with no prompt.
+xattr -dr com.apple.quarantine "$HOME/Applications/Marathon.app" 2>/dev/null || true
 ln -sf "$HOME/Applications/Marathon.app/Contents/Helpers/marathon" "$HOME/.local/bin/marathon"
 open "$HOME/Applications/Marathon.app"
 
