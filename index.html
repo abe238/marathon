@@ -101,6 +101,9 @@ nav a:hover{opacity:1;text-decoration:underline}
 .oh em{font-style:normal;font-size:12px;font-weight:700;color:#fff;background:var(--red);border-radius:999px;padding:1px 9px}
 .oh b,.oh em{white-space:nowrap}
 .oh .cp{margin-left:auto}
+.hero-get{color:var(--ink);margin-top:18px;max-width:560px;border-color:var(--red);box-shadow:0 0 0 1px var(--red) inset}
+.dl{margin-top:18px;font-size:14px;color:var(--mute)}
+.dl summary{cursor:pointer;font-weight:600;color:var(--ink)}
 @media(max-width:430px){.cmd{font-size:12.5px;padding:9px 10px}.oh{gap:8px}}
 .on{margin:2px 0 8px;color:var(--mute);font-size:14px}
 .cmd{display:block;background:var(--code);color:#e9e9ec;border-radius:8px;padding:9px 12px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5}
@@ -149,8 +152,9 @@ footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 marathon while claude
 <span class="c"># or just: stay up two hours</span>
 marathon on 2h</pre></div>
-        <div class="btns"><a class="btn w" href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg" data-download>Download for Mac</a><a class="btn o" href="#install">Install in one line</a><a class="btn o" href="https://github.com/abe238/marathon">Star on GitHub</a></div>
-        <p class="meta">Apple Silicon · macOS 14+ · 0.1.3</p>
+        <div class="opt hero-get"><div class="oh"><b>Get it: paste this into Terminal</b><button type="button" class="cp" data-copy="curl-hero" aria-label="Copy the install command">Copy</button></div><p class="on">The app and the command, in ten seconds. No macOS pop-ups.</p><code class="cmd">curl -fsSL https://marathon.abediaz.ai/install.sh | sh</code></div>
+        <div class="btns"><a class="btn o" href="#install">Other ways to install</a><a class="btn o" href="https://github.com/abe238/marathon">Star on GitHub</a></div>
+        <p class="meta">Apple Silicon · macOS 14+ · 0.1.4</p>
       </div>
       <div>
         <img class="menu" src="assets/menu.png" width="337" height="331" alt="The Marathon menu: Mac and screen stay awake, no end time. Turn Off, Keep Awake, Awake While AI Agents Work (checked), Awake While Local AI Works (checked), Let Screen Turn Off, Clicking the Icon Turns On, Turn On When Marathon Opens (checked), Triggers, Open at Login (checked), About Marathon, Quit Marathon.">
@@ -233,14 +237,14 @@ until 18:00). Held by the Marathon menu bar app.</span>
   <div class="in split">
     <div>
       <h2>Install in one line. Faster than npm install.</h2>
-      <p>The curl line is the zero-friction way: it installs the menu bar app and the <code>marathon</code> command, checks the download's checksum, and macOS asks you nothing. Homebrew does both too. npm, uv and cargo give you just the command, which is all your agent needs.</p>
+      <p>Open Terminal (press <b>⌘ Space</b>, type <b>Terminal</b>, hit Return), paste the first line, done. You get the menu bar app and the <code>marathon</code> command, and macOS doesn't throw a single "are you sure?" pop-up at you. Homebrew does the same. npm, uv and cargo give you just the command, which is all your agent needs.</p>
       <p>Apple Silicon, macOS 14 or later. Prefer to read it first? It's all on GitHub, Apache 2.0.</p>
-      <div class="btns"><a class="btn k" href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg" data-download>Download for Mac</a></div>
-      <p class="meta">Apple Silicon · macOS 14+ · 0.1.3 · drag it to Applications</p>
-      <div class="first"><b>Downloaded it? Opening it the first time takes one extra click.</b> Marathon isn't from the App Store, so macOS checks with you once:
+      <details class="dl"><summary>Allergic to Terminal? Download the app instead.</summary>
+      <p><a href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg" data-download>Download Marathon.dmg</a> (0.1.4) and drag Marathon to Applications.</p>
+      <div class="first"><b>Heads up: macOS will say it "could not verify Marathon is free of malware."</b> That's the standard line for any free app that didn't pay Apple's $99 a year. Click <b>Done</b> (not Move to Trash), then:
         <ol><li><b>macOS 15 or later:</b> open Marathon, then go to System Settings, Privacy &amp; Security, and click <b>Open Anyway</b>.</li>
         <li><b>macOS 14:</b> right-click Marathon in Applications and choose <b>Open</b>.</li></ol>
-        After that it opens like any other app. The curl and brew installs skip this step.</div>
+        After that it opens like any other app, and the <code>marathon</code> command works in any new Terminal window. The curl and brew installs skip this step.</div></details>
     </div>
     <div class="opts" role="list" aria-label="Ways to install. Pick one.">
       <p class="pick">Pick one. Each line is its own way to install.</p>
