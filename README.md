@@ -104,7 +104,7 @@ just install
 
 - Marathon asks macOS to stay awake once, and keeps that request open for the whole session.
   It doesn't re-ask every few seconds, so it never has a gap and never wakes up to check in.
-  You can see it with `pmset -g assertions`.
+  You can see it with `pmset -g` (look for "prevented by Marathon") or `pmset -g assertions` for the full list.
 - Timers are set to a real clock time, so time spent asleep with the lid closed still counts.
 - AI-aware mode checks every 15 seconds, only while it's on, and each check costs well under
   a millisecond. It counts an agent while it, or anything it started, is using the CPU, and a
