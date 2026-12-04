@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/core", "crates/power", "crates/sensors", "crates/engine", "crates/cli", "crates/app"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "Apache-2.0"
 homepage = "https://marathon.abediaz.ai"
@@ -11,10 +11,10 @@ repository = "https://github.com/abe238/marathon"
 rust-version = "1.89"
 
 [workspace.dependencies]
-marathon-core = { path = "crates/core", version = "0.1.2" }
-marathon-power = { path = "crates/power", version = "0.1.2" }
-marathon-engine = { path = "crates/engine", version = "0.1.2" }
-marathon-sensors = { path = "crates/sensors", version = "0.1.2" }
+marathon-core = { path = "crates/core", version = "0.1.3" }
+marathon-power = { path = "crates/power", version = "0.1.3" }
+marathon-engine = { path = "crates/engine", version = "0.1.3" }
+marathon-sensors = { path = "crates/sensors", version = "0.1.3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 jiff = "1"

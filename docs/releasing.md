@@ -5,13 +5,12 @@
 Bump `version` in `Cargo.toml`, merge to `main`, then push a tag `vX.Y.Z` on that commit (or run
 the **release** workflow by hand with the tag). `.github/workflows/release.yml` builds Marathon on
 an Apple Silicon runner, uploads the tarball, DMG and checksums to the GitHub release, then
-publishes Homebrew, crates.io, npm and PyPI. Each publish needs its repo secret
-(`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, `NPM_TOKEN`, `PYPI_API_TOKEN`, each optionally with a
-`_MARATHON_APP` suffix, which wins); without one, that job is skipped with a warning naming the secret.
-npm and PyPI prefer Trusted Publishing (OIDC, no token): PyPI needs a trusted publisher for
-project `marathon-mac`, owner `abe238`, repo `marathon`, workflow `release.yml`, no environment;
-npm needs one token for the first publish, then a trusted publisher for the same workflow, after
-which the token can be deleted. Re-running is safe: anything already published is skipped.
+publishes Homebrew, crates.io, npm and PyPI. Homebrew and crates.io need repo secrets
+(`HOMEBREW_TAP_TOKEN`, `CARGO_REGISTRY_TOKEN`, each optionally with a `_MARATHON_APP` suffix, which
+wins); without one, that job is skipped with a warning naming the secret. npm and PyPI use Trusted
+Publishing (OIDC, no token): both trust owner `abe238`, repo `marathon`, workflow `release.yml`, no
+environment, for package `marathon-mac`. npm publishes with provenance and never uses a token.
+Re-running is safe: anything already published is skipped.
 
 ## By hand
 

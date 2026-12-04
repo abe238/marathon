@@ -1,4 +1,4 @@
-# Ships a release with no human step: push a tag like v0.1.2 (or run this
+# Ships a release with no human step: push a tag like v0.1.3 (or run this
 # workflow by hand with a tag) and it builds Marathon on an Apple Silicon
 # runner, uploads the GitHub release, then publishes Homebrew, crates.io, npm
 # and PyPI. A publish job without its secret is skipped with a warning, and
@@ -7,8 +7,7 @@
 # Repo secrets (Settings > Secrets and variables > Actions), set once. Each may
 # carry a _MARATHON_APP suffix (e.g. CARGO_REGISTRY_TOKEN_MARATHON_APP), which wins:
 #   CARGO_REGISTRY_TOKEN  crates.io token with publish-new + publish-update
-#   NPM_TOKEN             only for the very first npm publish; then use npm Trusted
-#                         Publishing (workflow release.yml) and delete the token
+#   (npm needs no secret: it uses Trusted Publishing for workflow release.yml)
 #   PYPI_API_TOKEN        not needed with a PyPI trusted publisher (project marathon-mac,
 #                         owner abe238, repo marathon, workflow release.yml, no environment)
 #   HOMEBREW_TAP_TOKEN    GitHub token with contents:write on abe238/homebrew-tap
@@ -19,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release, e.g. v0.1.2 (created at the chosen branch if missing)"
+        description: "Tag to release, e.g. v0.1.3 (created at the chosen branch if missing)"
         required: true
 
 permissions:
@@ -140,25 +139,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
       - name: npm with Trusted Publishing support
         run: npm install -g npm@latest
-      - name: Publish marathon-mac
+      - name: Publish marathon-mac (Trusted Publishing only, no token)
         working-directory: packaging/npm
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN_MARATHON_APP || secrets.NPM_TOKEN }}
           V: ${{ needs.build.outputs.version }}
         run: |
+          # npm trusts this repo's release.yml (npmjs.com > marathon-mac > Settings >
+          # Trusted Publisher), so no token is used or needed; an NPM_TOKEN secret is ignored.
           if npm view "marathon-mac@$V" version >/dev/null 2>&1; then echo "marathon-mac $V already on npm"; exit 0; fi
           npm version "$V" --no-git-tag-version --allow-same-version
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            echo "Publishing with the NPM_TOKEN secret (first publish only; switch to Trusted Publishing after)."
-          elif npm view marathon-mac name >/dev/null 2>&1; then
-            echo "No token: publishing through npm Trusted Publishing (OIDC)."
-          else
-            echo "::warning::Skipped npm: the first publish of marathon-mac needs an NPM_TOKEN_MARATHON_APP secret; after that, set up Trusted Publishing (workflow release.yml) and delete the token."
-            exit 0
-          fi
           npm publish --access public --provenance
 
   pypi:
