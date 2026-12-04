@@ -6,7 +6,7 @@ it once on first use.
 
 ```
 uvx marathon-mac on 2h
-pipx install marathon-mac && marathon ai
+pipx install marathon-mac && marathon ai on
 ```
 
 Apple Silicon, macOS 14+. For the menu bar app, see https://marathon.abediaz.ai.

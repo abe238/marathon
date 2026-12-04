@@ -12,8 +12,8 @@ Marathon fixes that. It keeps your Mac awake while your agents cook and your loc
 hot, then lets it sleep when they're done. Menu bar app plus a command. Free. No waitlist.
 
 ```
-marathon -- claude "fix the flaky test"   # awake exactly as long as the agent cooks
-marathon on 2h                            # or just: stay up for two hours
+marathon while claude "fix the flaky test"   # awake exactly as long as the agent cooks
+marathon on 2h                               # or just: stay up for two hours
 ```
 
 ## Why Marathon
@@ -21,10 +21,11 @@ marathon on 2h                            # or just: stay up for two hours
 **1. It keeps running while your AI does.**
 Tick **AI agents** and Marathon watches for Claude Code, Codex, Cursor, Gemini CLI, Grok,
 opencode, pi, Aider and friends. Tick **Local AI** for models in Ollama, LM Studio, llama.cpp,
-MLX, oMLX and vLLM. Each covers its whole list, including tools you install later. It stays awake while they're actually working, not just open, and lets your
-Mac sleep after 15 quiet minutes. Zero config, zero prompts.
-Just one run? Put `marathon --` in front of it: Claude Code, a 70B model download, an eval,
-a build. Your Mac stays up until it's done.
+MLX, oMLX and vLLM. Each covers its whole list, including tools you install later. It stays
+awake while they're actually working, not just open, and lets your Mac sleep after 15 quiet
+minutes. Zero config, zero prompts. From the terminal: `marathon ai on`.
+Just one run? Say `marathon while` and then the command: Claude Code, a 70B model download,
+an eval, a build. Your Mac stays up until it's done.
 
 **2. It's tiny and private.**
 No telemetry, no "AI insights dashboard cloud subscription". No, we are not raising.
@@ -52,18 +53,24 @@ below a charge you choose, so a forgotten session never runs you down to zero.
 ## The command
 
 ```
-marathon on                    # stay awake until you say stop
+marathon on                    # stay awake until you turn it off
 marathon on 2h                 # for 2 hours (also 45m, 1h30m, or 90 for minutes)
-marathon on until 6pm          # until a time (also 17:30, 5:30pm)
-marathon on 2h -s              # let the screen turn off, keep the Mac running
+marathon on until 6pm          # until a time (also 17:30)
 marathon off                   # done, sleep like normal
-marathon toggle                # flip it (handy for one keyboard shortcut)
-marathon status                # is it on, and for how long
-marathon -- ./backup.sh        # stay awake while this runs
-marathon ai                    # stay awake while AI agents or local models work
-marathon ai check              # what AI-aware mode sees right now
-marathon help                  # everything, in plain words
+marathon status                # what Marathon is doing
+
+marathon while ./backup.sh     # stay awake while this runs, then stop
+
+marathon ai on                 # stay awake while AI agents or local models work
+marathon ai off                # stop doing that
+marathon ai check              # which AI tools are running, and how busy
+
+marathon help                  # all of the above, in plain words
 ```
+
+Add `--display-sleep-ok` to `on` or `while` to let the screen turn off while the Mac keeps
+running. For scripts, `marathon status --json` prints the same as JSON, and
+`marathon toggle` flips it on or off for a single keyboard shortcut.
 
 The app and the command are the same switch. Turn it on in one, turn it off in the other.
 

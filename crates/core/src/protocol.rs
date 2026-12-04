@@ -18,6 +18,8 @@ pub enum Request {
     /// Stop and reply with the status from just before stopping, so the
     /// app can take the session over. Only the CLI's helper agrees.
     Release,
+    /// The saved triggers changed (`marathon ai on`): the app reloads them.
+    RulesChanged,
 }
 
 /// Which kind of process holds the assertion.

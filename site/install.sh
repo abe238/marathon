@@ -49,7 +49,7 @@ open "$HOME/Applications/Marathon.app"
 
 say "Installed. Look for the shoe in your menu bar."
 case ":$PATH:" in
-  *":$HOME/.local/bin:"*) say "Try: marathon ai" ;;
+  *":$HOME/.local/bin:"*) say "Try: marathon ai on" ;;
   *) say "Add ~/.local/bin to your PATH to use the command:"
      say "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.zshrc" ;;
 esac

@@ -551,6 +551,22 @@ impl Controller {
     /// Saves and applies new rules.
     fn set_rules(&self, rules: Rules) -> io::Result<()> {
         store::save(&store::rules_path(), &rules)?;
+        self.apply_rules(rules);
+        Ok(())
+    }
+
+    /// Reloads the triggers after the CLI changed them.
+    fn reload_rules(&self) {
+        let rules: Rules = store::load(&store::rules_path()).unwrap_or_default();
+        if let Some(p) = self.ivars().prefs.borrow().as_ref() {
+            p.set_ai(&rules);
+        }
+        self.apply_rules(rules);
+        self.refresh();
+    }
+
+    /// Applies new rules.
+    fn apply_rules(&self, rules: Rules) {
         let watched = |r: &Rules| (r.ai_agents, r.ai_local);
         let ai_flipped = watched(&self.ivars().rules.borrow()) != watched(&rules);
         let settings = rules.ai_settings();
@@ -563,7 +579,6 @@ impl Controller {
             self.ivars().ai.borrow_mut().set_settings(settings);
         }
         self.evaluate();
-        Ok(())
     }
 
     /// Starts or stops AI-aware sampling to match the rules.
@@ -796,6 +811,7 @@ fn main() {
         Box::new(|_| on_main(None, Controller::refresh)),
         store::state_path(),
     );
+    engine.on_rules_changed(Box::new(|| on_main(None, Controller::reload_rules)));
     match Server::take_over(&engine) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return,

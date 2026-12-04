@@ -144,7 +144,7 @@ footer .in{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
         <h1>Built for the long run, the long-horizon agent run.</h1>
         <p class="lede">You kicked off a four-hour agent run and went to get a $9 matcha. Your Mac went to sleep. Your agent died at 61% context. The demo is at 3. We are not <a href="https://x.com/thsottiaux">Tibo</a>, so we can't keep your weekly credits going, but we'll keep your Mac running at least. Marathon keeps your Mac awake while your agents cook, then lets it sleep when they're done.</p>
         <div class="inst"><pre><span class="c"># awake while the agent runs</span>
-marathon -- claude "fix tests"
+marathon while claude "fix tests"
 <span class="c"># or just: stay up two hours</span>
 marathon on 2h</pre></div>
         <div class="btns"><a class="btn w" href="https://github.com/abe238/marathon/releases/latest/download/Marathon.dmg" data-download>Download for Mac</a><a class="btn o" href="#install">Install in one line</a><a class="btn o" href="https://github.com/abe238/marathon">Star on GitHub</a></div>
@@ -158,7 +158,8 @@ marathon on 2h</pre></div>
           <div class="mrow"><span class="dot on"></span>ollama<span class="r">GPU busy</span></div>
           <div class="mrow off"><span class="dot"></span>LM Studio<span class="r">idle</span></div>
           <div class="msep"></div>
-          <div class="mrow"><span class="chk">&#10003;</span>AI-aware mode</div>
+          <div class="mrow"><span class="chk">&#10003;</span>Awake While AI Agents Work</div>
+          <div class="mrow"><span class="chk">&#10003;</span>Awake While Local AI Works</div>
           <div class="mrow">Turn Off</div>
         </div>
         <p class="note">AI-aware mode spots Claude Code, Codex, Cursor, Gemini CLI, opencode, pi and friends, plus Ollama, LM Studio, llama.cpp and MLX, and stays up only while they're actually working. Sample menu.</p>
@@ -173,7 +174,7 @@ marathon on 2h</pre></div>
   <div class="in">
     <h2>Three reasons to ship it.</h2>
     <div class="grid3">
-      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>AI-aware mode spots your agents and busy local models and stays up while they work, not just while they're open. Zero config, zero prompts. One run? <code>marathon -- claude</code>.</p></div>
+      <div><h3><span class="num">1</span>It keeps running while your AI does.</h3><p>AI-aware mode spots your agents and busy local models and stays up while they work, not just while they're open. Zero config, zero prompts. One run? <code>marathon while claude</code>.</p></div>
       <div><h3><span class="num">2</span>It's tiny and private.</h3><p>No telemetry, no "AI insights dashboard cloud subscription". No, we are not raising.</p></div>
       <div><h3><span class="num">3</span>It can't get stuck awake.</h3><p>A crash releases the hold. More reliable than Gary's gbrain.</p></div>
     </div>
@@ -184,13 +185,15 @@ marathon on 2h</pre></div>
   <div class="in split">
     <div>
       <h2>Wrap the long-horizon thing.</h2>
-      <p>Put <code>marathon --</code> in front of any command. Your Mac stays awake while it runs and goes back to normal when it ends. Your scripts won't even notice it was there.</p>
+      <p>Put <code>marathon while</code> in front of any command. Your Mac stays awake while it runs and goes back to normal when it ends. Your scripts won't even notice it was there.</p>
       <p>Agents, model pulls, evals, builds, backups. Your agent can run it too. It's one line, so it fits in any system prompt.</p>
     </div>
-    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon -s -- codex exec "migrate the tests"
-<span class="c">  …agent works, screen may sleep, Mac may not…</span>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> marathon while codex exec "migrate the tests"
+<span class="c">  …agent works, Mac stays up…</span>
 <span class="p">$</span> echo $?
 <span class="ok">0</span>
+<span class="p">$</span> marathon ai on
+<span class="ok">AI-aware mode is on: the Mac stays awake while AI agents or local models work.</span>
 <span class="p">$</span> marathon ai check
 Claude Code     pid 48213     6.2% CPU
 ollama          pid 1187     41.0% CPU
@@ -199,8 +202,8 @@ GPU                           87% busy
 <span class="p">$</span> marathon on until 6pm
 <span class="ok">On (Mac and screen stay awake, 3h 12m left,
 until 18:00). Held by the Marathon menu bar app.</span>
-<span class="p">$</span> marathon status --json
-{ "active": true, "remaining_secs": 11520, … }
+<span class="p">$</span> marathon status
+<span class="ok">On (Mac and screen stay awake, 3h 12m left, until 18:00).</span>
 <span class="p">$</span> marathon off
 <span class="ok">Off: your Mac sleeps normally.</span></pre></div>
   </div>
@@ -263,7 +266,7 @@ until 18:00). Held by the Marathon menu bar app.</span>
     <h2>Questions.</h2>
     <details><summary>Isn't this what <code>caffeinate</code> does?</summary><p>Same idea. Marathon adds a menu bar switch, times like "until 6pm", triggers, and one switch shared by the app and the terminal.</p></details>
     <details><summary>How do I know it's working?</summary><p>Look at the menu bar: a runner means on. Nerds can run <code>pmset -g assertions</code> and see Marathon listed.</p></details>
-    <details><summary>Does it use battery?</summary><p>Marathon itself uses next to nothing. Keeping a Mac awake does use power; that's the point. Use <code>-s</code> to let the screen sleep, or set a battery cut-off so a forgotten run can't drain you.</p></details>
+    <details><summary>Does it use battery?</summary><p>Marathon itself uses next to nothing. Keeping a Mac awake does use power; that's the point. Add <code>--display-sleep-ok</code> to let the screen sleep, or set a battery cut-off so a forgotten run can't drain you.</p></details>
     <details><summary>Why Rust?</summary><p>Small, fast, no runtime, and a compiler that catches the 3 a.m. bugs before your agent writes them.</p></details>
   </div>
 </section>

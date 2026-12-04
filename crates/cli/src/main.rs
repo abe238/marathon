@@ -22,43 +22,21 @@ use marathon_sensors::activity;
 const HELP: &str = "\
 marathon: keep your Mac awake.
 
-COMMANDS
-  marathon on [FOR]       Keep the Mac awake. With FOR, it stops by itself after
-                          that long or at that time. Without FOR, it stays on
-                          until you run `marathon off`.
-  marathon off            Stop keeping the Mac awake; it sleeps normally again.
-  marathon toggle [FOR]   Flip it: turn on if it is off, off if it is on.
-                          Handy for a single keyboard shortcut.
-  marathon status         Say whether Marathon is on, how long is left, and
-                          what holds it. Add --json for scripts.
-  marathon -- COMMAND     Keep the Mac awake only while COMMAND runs.
-  marathon ai             AI-aware mode: stay awake while AI agents (Claude
-                          Code, Codex, Cursor, …) or local models (Ollama,
-                          llama.cpp, MLX, LM Studio, …) are working. Runs
-                          until Ctrl-C. `marathon ai check` shows what it sees.
+  marathon on                  stay awake until you turn it off
+  marathon on 2h               stay awake for 2 hours (or 45m, 1h30m, 90)
+  marathon on until 6pm        stay awake until 6 PM (or 17:30)
+  marathon off                 let the Mac sleep again
+  marathon status              say what Marathon is doing
 
-FOR (how long)
-  45m, 2h, 1h30m, 30s, 90       a length of time (a bare number is minutes)
-  17:30, 5:30pm, until 6pm      a clock time (tomorrow if already past today)
-  forever                       no end time (same as leaving FOR out)
+  marathon while COMMAND       stay awake while a command runs, e.g.
+                               marathon while claude \"fix the tests\"
 
-OPTIONS
-  -s, --display-sleep-ok   Let the screen turn off as usual and only stop the
-                           Mac itself from sleeping. Good for downloads and
-                           builds. Without it, the screen stays on too.
-      --json               With status: print JSON instead of a sentence.
-  -h, --help               Show this help, or `marathon help on` for one command.
-  -V, --version            Show the version.
+  marathon ai on               stay awake while AI agents or local models work
+  marathon ai off              stop doing that
+  marathon ai check            show which AI tools are running and how busy
 
-EXAMPLES
-  marathon on                    awake until you run `marathon off`
-  marathon on 2h                 awake for 2 hours
-  marathon on until 6pm          awake until 6 PM
-  marathon on 2h -s              2 hours, and the screen may turn off
-  marathon -s -- ./backup.sh     awake while the backup runs
-  marathon -- claude             awake exactly as long as the agent runs
-  marathon ai -s                 awake while any AI is working; screen may sleep
-  marathon off
+Add --display-sleep-ok to on or while to let the screen turn off while the
+Mac stays awake. `marathon help on` explains one command in more detail.
 ";
 
 /// Help for one command, for `marathon help CMD` and `marathon CMD --help`.
@@ -66,75 +44,61 @@ fn command_help(cmd: &str) -> Option<&'static str> {
     Some(match cmd {
         "on" | "start" => {
             "\
-marathon on [FOR] [-s]
+marathon on              stay awake until `marathon off`
+marathon on 2h           stay awake for a while: 45m, 2h, 1h30m, or 90 (minutes)
+marathon on until 6pm    stay awake until a time: 6pm, 17:30 (tomorrow if past)
 
-Keep the Mac awake. Without FOR it stays on until `marathon off`. With FOR it
-stops by itself: FOR is a length (45m, 2h, 1h30m, 90 for minutes) or a clock
-time (17:30, 5:30pm, until 6pm). Running `on` again replaces the current
-session. With -s / --display-sleep-ok the screen may turn off as usual; only
-the Mac itself is kept from sleeping.
-
-  marathon on 2h
-  marathon on until 6pm -s
+Running it again replaces the current one. Add --display-sleep-ok to let the
+screen turn off while the Mac stays awake.
 "
         }
         "off" | "stop" => {
             "\
 marathon off
 
-Stop keeping the Mac awake. It sleeps normally again. Does nothing if
-Marathon is already off.
+Let the Mac sleep normally again. Does nothing if Marathon is already off.
 "
         }
         "toggle" => {
             "\
-marathon toggle [FOR] [-s]
+marathon toggle [2h]
 
-If Marathon is on, turn it off. If it is off, turn it on (for FOR, if given).
-One command for both, so it fits a single keyboard shortcut.
+Turn Marathon off if it is on, and on if it is off. Handy for one keyboard
+shortcut.
 "
         }
         "status" => {
             "\
-marathon status [--json]
+marathon status
 
-Say whether Marathon is on, what it keeps awake, how long is left, and which
-process holds it (the menu bar app or a background helper). With --json,
-print the same as JSON for scripts. Running plain `marathon` does the same.
+Say whether Marathon is on, how long is left, and why. Add --json for
+scripts. Plain `marathon` does the same.
 "
         }
-        "--" | "run" => {
+        "while" | "--" | "run" => {
             "\
-marathon [-s] -- COMMAND [ARGS...]
+marathon while COMMAND
 
-Keep the Mac awake while COMMAND runs, then stop. Marathon exits with
-COMMAND's exit code, and if Marathon is killed the Mac can sleep again.
+Run COMMAND and keep the Mac awake until it finishes. Marathon passes on the
+command's exit code, and if Marathon is stopped the Mac may sleep again.
 
-  marathon -- cargo build
-  marathon -s -- rsync -a ~/Photos /Volumes/Backup
+  marathon while claude \"fix the tests\"
+  marathon while cargo build
+  marathon while --display-sleep-ok rsync -a ~/Photos /Volumes/Backup
 "
         }
         "ai" => {
             "\
-marathon ai [-s]
-marathon ai check
+marathon ai on       stay awake while AI works, in the menu bar app
+marathon ai off      stop doing that
+marathon ai check    show which AI tools are running and how busy
 
-Keep the Mac awake while AI is working, and let it sleep once the work stops.
-It watches coding agents (Claude Code, Codex, Cursor, Gemini, Grok, opencode,
-pi, Aider, …) and local model runners (Ollama, llama.cpp, MLX, LM Studio,
-oMLX, vLLM, …). An agent counts as working while it or anything it started
-uses the CPU; a model runner while it computes or the GPU is busy. It lets the
-Mac sleep only after 15 minutes of quiet: no AI tool working and the whole
-Mac under 10% CPU (an agent's build still running counts as work). Both
-numbers are in the Triggers window. It looks every 15 seconds and runs
-until you press Ctrl-C.
-
-`marathon ai check` looks twice, 3 seconds apart, and prints what it found.
-The menu bar app has the same mode under Triggers.
-
-  marathon ai
-  marathon ai -s
-  marathon ai check
+It covers coding agents (Claude Code, Codex, Cursor, Gemini, Grok, opencode,
+pi, Aider, …) and local models (Ollama, llama.cpp, MLX, LM Studio, oMLX,
+vLLM, …), including ones you install later. It counts them only while they
+are actually working, not just open, and lets the Mac sleep after 15 quiet
+minutes with the whole Mac under 10% CPU. Change those numbers, or pick just
+agents or just local AI, in the menu bar app's Triggers window.
 "
         }
         _ => return None,
@@ -153,17 +117,27 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<ExitCode, String> {
-    let (args, command) = match args.iter().position(|a| a == "--") {
-        Some(i) => (args[..i].to_vec(), Some(args[i + 1..].to_vec())),
-        None => (args, None),
-    };
     let mut mode = Mode::Display;
     let mut json = false;
     let mut help = false;
     let mut words = Vec::new();
-    for a in &args {
+    let mut command = None;
+    for (i, a) in args.iter().enumerate() {
         match a.as_str() {
-            "-s" | "--display-sleep-ok" => mode = Mode::System,
+            // Everything after `while` (or the older `--`) is the command.
+            "while" | "--" if words.is_empty() => {
+                // The screen option may also come right after `while`.
+                let mut rest = &args[i + 1..];
+                while let Some(("--display-sleep-ok" | "-s", tail)) =
+                    rest.split_first().map(|(a, t)| (a.as_str(), t))
+                {
+                    mode = Mode::System;
+                    rest = tail;
+                }
+                command = Some(rest.to_vec());
+                break;
+            }
+            "--display-sleep-ok" | "-s" => mode = Mode::System,
             "--json" => json = true,
             "-h" | "--help" => help = true,
             "-V" | "--version" => {
@@ -179,16 +153,13 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         let topic = match words.as_slice() {
             ["help", cmd, ..] => Some(*cmd),
             [cmd, ..] if *cmd != "help" => Some(*cmd),
-            _ if command.is_some() => Some("--"),
+            _ if command.is_some() => Some("while"),
             _ => None,
         };
         print!("{}", topic.and_then(command_help).unwrap_or(HELP));
         return Ok(ExitCode::SUCCESS);
     }
     if let Some(command) = command {
-        if !words.is_empty() {
-            return Err("put options before `--` and the command after it".into());
-        }
         return run_command(mode, &command);
     }
     let (verb, rest) = words
@@ -203,9 +174,14 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         },
         "ai" => {
             return match rest {
-                [] => watch_ai(mode),
+                ["on"] => set_ai(true),
+                ["off"] => set_ai(false),
                 ["check"] => check_ai(),
-                [w, ..] => Err(format!("unexpected {w:?}; try `marathon ai check`")),
+                // The older foreground watcher, for scripts that use it.
+                [] | ["watch"] => watch_ai(mode),
+                [w, ..] => Err(format!(
+                    "unexpected {w:?}; try `marathon ai on`, `off` or `check`"
+                )),
             };
         }
         "status" => no_extra(rest)
@@ -220,6 +196,66 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
         );
     } else {
         println!("{}", describe(&status));
+        if verb == "status" {
+            let rules = store::load::<Rules>(&store::rules_path()).unwrap_or_default();
+            if let Some(ai) = ai_summary(&rules) {
+                println!("{ai}");
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What AI-aware mode watches, if anything, for `marathon status`.
+fn ai_summary(rules: &Rules) -> Option<String> {
+    let what = match (rules.ai_agents, rules.ai_local) {
+        (true, true) => "AI agents and local AI",
+        (true, false) => "AI agents",
+        (false, true) => "local AI",
+        (false, false) => return None,
+    };
+    Some(format!(
+        "AI-aware mode is on: it keeps the Mac awake while {what} work."
+    ))
+}
+
+/// Opens the menu bar app, if it is installed. Not with a custom
+/// `MARATHON_DIR`, which the app doesn't use.
+fn open_app() -> bool {
+    if std::env::var_os("MARATHON_DIR").is_some() {
+        return false;
+    }
+    Command::new("/usr/bin/open")
+        .args(["-g", "-b", "com.github.abe238.marathon"])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// `marathon ai on|off`: turns AI-aware mode on or off in the menu bar
+/// app, for both agents and local AI.
+fn set_ai(on: bool) -> Result<ExitCode, String> {
+    let path = store::rules_path();
+    let mut rules: Rules = store::load(&path).unwrap_or_default();
+    rules.ai_agents = on;
+    rules.ai_local = on;
+    store::save(&path, &rules).map_err(|e| format!("can't save the setting: {e}"))?;
+    let app_running =
+        matches!(ask(&Request::RulesChanged)?, Some(s) if s.holder == Some(Holder::App));
+    if !on {
+        println!("AI-aware mode is off.");
+    } else if app_running {
+        println!("AI-aware mode is on: the Mac stays awake while AI agents or local models work.");
+    } else if open_app() {
+        println!(
+            "AI-aware mode is on. Opened the Marathon menu bar app, which keeps the Mac awake \
+             while AI agents or local models work."
+        );
+    } else {
+        println!(
+            "AI-aware mode is on, and works while the Marathon menu bar app runs. To watch \
+             from this terminal instead, run `marathon ai watch`."
+        );
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -348,7 +384,9 @@ fn forward(req: &Request) -> Reply {
 }
 
 fn run_command(mode: Mode, argv: &[String]) -> Result<ExitCode, String> {
-    let (program, args) = argv.split_first().ok_or("give a command after `--`")?;
+    let (program, args) = argv
+        .split_first()
+        .ok_or("give a command after `while`, like `marathon while cargo build`")?;
     let name = format!(
         "Marathon (command): {} while `{}` runs",
         mode.describe(),

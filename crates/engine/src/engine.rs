@@ -1,6 +1,6 @@
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchTime, GlobalQueueIdentifier};
@@ -24,6 +24,8 @@ struct Inner {
     listener: Listener,
     /// Where to save a snapshot after every change, if anywhere.
     state_file: Option<PathBuf>,
+    /// Called when another process changed the saved triggers.
+    rules_changed: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 #[derive(Default)]
@@ -63,8 +65,14 @@ impl Engine {
                 holder,
                 listener,
                 state_file,
+                rules_changed: OnceLock::new(),
             }),
         }
+    }
+
+    /// Sets what to do when another process changed the saved triggers.
+    pub fn on_rules_changed(&self, f: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.inner.rules_changed.set(f);
     }
 
     /// Makes this engine the state file's owner and writes its state now.
@@ -147,6 +155,12 @@ impl Engine {
     pub fn handle(&self, req: Request) -> Reply {
         match req {
             Request::Status => Ok(self.status()),
+            Request::RulesChanged => {
+                if let Some(f) = self.inner.rules_changed.get() {
+                    f();
+                }
+                Ok(self.status())
+            }
             Request::Off => Ok(self.stop()),
             Request::Release => match self.inner.holder {
                 Holder::App => Err("Marathon is already running".into()),

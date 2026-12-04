@@ -131,13 +131,47 @@ fn toggle_flips() {
 #[test]
 fn command_mode_holds_while_running_and_forwards_exit_code() {
     let env = Env::new("cmd");
-    let out = env.run(&["-s", "--", "sh", "-c", "pmset -g assertions; exit 7"]);
-    assert_eq!(out.status.code(), Some(7));
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        text.contains("Marathon (command): Mac stays awake, screen may turn off while `sh -c"),
-        "{text}"
-    );
+    let screen_may_sleep = "Marathon (command): Mac stays awake, screen may turn off while `sh -c";
+    for args in [
+        &[
+            "while",
+            "--display-sleep-ok",
+            "sh",
+            "-c",
+            "pmset -g assertions; exit 7",
+        ][..],
+        &[
+            "--display-sleep-ok",
+            "while",
+            "sh",
+            "-c",
+            "pmset -g assertions; exit 7",
+        ],
+        // The older form still works.
+        &["-s", "--", "sh", "-c", "pmset -g assertions; exit 7"],
+    ] {
+        let out = env.run(args);
+        assert_eq!(out.status.code(), Some(7), "{args:?}");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains(screen_may_sleep), "{args:?}: {text}");
+    }
+    // A command's own options stay its own.
+    let out = env.run(&["while", "sh", "-c", "echo \"$0 $1\"", "--json", "-s"]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "--json -s");
+}
+
+#[test]
+fn ai_on_and_off_save_the_setting() {
+    let env = Env::new("ai");
+    let out = env.run(&["ai", "on"]);
+    assert!(out.status.success(), "{out:?}");
+    let rules = std::fs::read_to_string(env.dir.join("rules.json")).unwrap();
+    assert!(rules.contains(r#""ai_agents": true"#), "{rules}");
+    let status = String::from_utf8(env.run(&["status"]).stdout).unwrap();
+    assert!(status.contains("AI-aware mode is on"), "{status}");
+    env.run(&["ai", "off"]);
+    let status = String::from_utf8(env.run(&["status"]).stdout).unwrap();
+    assert!(!status.contains("AI-aware"), "{status}");
 }
 
 #[test]
@@ -167,17 +201,23 @@ fn help_explains_each_command() {
     let env = Env::new("help");
     let all = String::from_utf8(env.run(&["--help"]).stdout).unwrap();
     for word in [
-        "toggle",
-        "--display-sleep-ok",
+        "marathon on 2h",
         "until 6pm",
-        "marathon -- COMMAND",
+        "marathon off",
+        "marathon status",
+        "marathon while COMMAND",
+        "marathon ai on",
+        "marathon ai check",
+        "--display-sleep-ok",
     ] {
         assert!(all.contains(word), "{word} missing from help");
     }
     for (args, expect) in [
-        (&["help", "toggle"][..], "If Marathon is on, turn it off"),
-        (&["on", "--help"], "marathon on [FOR] [-s]"),
-        (&["--help", "--", "x"], "COMMAND's exit code"),
+        (&["help", "toggle"][..], "Turn Marathon off if it is on"),
+        (&["on", "--help"], "stay awake for a while"),
+        (&["help", "while"], "command's exit code"),
+        (&["--help", "--", "x"], "command's exit code"),
+        (&["help", "ai"], "marathon ai off"),
     ] {
         let out = env.run(args);
         assert!(out.status.success());
@@ -197,6 +237,8 @@ fn rejects_bad_input() {
         &["--nope"],
         &["off", "now"],
         &["--"],
+        &["while"],
+        &["ai", "maybe"],
     ] {
         let out = env.run(args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
