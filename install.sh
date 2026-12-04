@@ -39,7 +39,7 @@ tar -xzf "$tmp/$asset" -C "$tmp"
 # Updating? Note any running session, so quitting the old app doesn't end it.
 resume=""
 if [ -x "$HOME/.local/bin/marathon" ] && st=$("$HOME/.local/bin/marathon" status --json 2>/dev/null); then
-  field() { printf '%s' "$st" | plutil -extract "$1" raw -o - - 2>/dev/null; }
+  field() { printf '%s' "$st" | plutil -extract "$1" raw -o - - 2>/dev/null || true; }
   mode=$(field session.mode)
   if [ -n "$mode" ]; then
     left=$(field remaining_secs)
