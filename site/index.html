@@ -91,6 +91,21 @@ nav a:hover{opacity:1;text-decoration:underline}
 .term pre{color:#e9e9ec;line-height:1.75}
 .term .p{color:#ff6b5e}.term .c{color:#8b8b95}.term .ok{color:#7ee2a0}
 .icons{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.opts{display:grid;gap:10px;align-content:start}
+.pick{margin:0 0 2px;font-weight:600}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.opt:first-of-type{border-color:var(--red);box-shadow:0 0 0 1px var(--red) inset}
+.oh{display:flex;align-items:center;gap:10px}
+.oh em{font-style:normal;font-size:12px;font-weight:700;color:#fff;background:var(--red);border-radius:999px;padding:1px 9px}
+.oh b,.oh em{white-space:nowrap}
+.oh .cp{margin-left:auto}
+@media(max-width:430px){.cmd{font-size:12.5px;padding:9px 10px}.oh{gap:8px}}
+.on{margin:2px 0 8px;color:var(--mute);font-size:14px}
+.cmd{display:block;background:var(--code);color:#e9e9ec;border-radius:8px;padding:9px 12px;white-space:pre-wrap;overflow-wrap:break-word;line-height:1.5}
+.cmd::before{content:"$ ";color:#ff6b5e}
+.cp{flex:none;font:600 13px Inter,system-ui,sans-serif;color:#141416;background:#fff;border:0;border-radius:6px;padding:0 12px;min-height:34px;min-width:64px;cursor:pointer}
+.cp:hover{background:#ffd60a}
+.cp:focus-visible{outline:2px solid #ffd60a;outline-offset:2px}
 .ic{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px 16px;text-align:center}
 .ic .mb{display:inline-flex;align-items:center;gap:6px;background:light-dark(#e9e9ec,#0b0b0c);border-radius:8px;padding:10px 16px;margin-bottom:14px;font:600 22px Inter,sans-serif;white-space:nowrap}
 .ic b{display:block}.ic span{color:var(--mute);font-size:14px}
@@ -232,13 +247,14 @@ until 18:00). Held by the Marathon menu bar app.</span>
         <li><b>macOS 14:</b> right-click Marathon in Applications and choose <b>Open</b>.</li></ol>
         After that it opens like any other app. The curl and brew installs skip this step.</div>
     </div>
-    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="p">$</span> curl -fsSL https://marathon.abediaz.ai/install.sh | sh
-<span class="ok">Installed. Look for the shoe in your menu bar.</span>
-<span class="c"># or</span>
-<span class="p">$</span> brew install abe238/tap/marathon
-<span class="p">$</span> npx marathon-mac on 2h
-<span class="p">$</span> uvx marathon-mac ai
-<span class="p">$</span> cargo install marathon-cli</pre></div>
+    <div class="opts" role="list" aria-label="Ways to install. Pick one.">
+      <p class="pick">Pick one. Each line is its own way to install.</p>
+      <div class="opt" role="listitem"><div class="oh"><b>Terminal one-liner</b> <em>Recommended</em><button type="button" class="cp" data-copy="curl" aria-label="Copy the Terminal one-liner command">Copy</button></div><p class="on">App + command. No macOS prompts.</p><code class="cmd">curl -fsSL https://marathon.abediaz.ai/install.sh | sh</code></div>
+      <div class="opt" role="listitem"><div class="oh"><b>Homebrew</b><button type="button" class="cp" data-copy="brew" aria-label="Copy the Homebrew command">Copy</button></div><p class="on">App + command.</p><code class="cmd">brew install abe238/tap/marathon</code></div>
+      <div class="opt" role="listitem"><div class="oh"><b>npm</b><button type="button" class="cp" data-copy="npx" aria-label="Copy the npm command">Copy</button></div><p class="on">Command only, nothing to install.</p><code class="cmd">npx marathon-mac on 2h</code></div>
+      <div class="opt" role="listitem"><div class="oh"><b>Python (uv)</b><button type="button" class="cp" data-copy="uvx" aria-label="Copy the Python (uv) command">Copy</button></div><p class="on">Command only, nothing to install.</p><code class="cmd">uvx marathon-mac ai</code></div>
+      <div class="opt" role="listitem"><div class="oh"><b>Rust (cargo)</b><button type="button" class="cp" data-copy="cargo" aria-label="Copy the Rust (cargo) command">Copy</button></div><p class="on">Command only, built from source.</p><code class="cmd">cargo install marathon-cli</code></div>
+    </div>
   </div>
 </section>
 
@@ -312,6 +328,13 @@ const draw = () => {
   }
 };
 const ro = new ResizeObserver(draw); ro.observe(el);
+
+document.querySelectorAll('.cp').forEach(b => b.addEventListener('click', async () => {
+  const code = b.closest('.opt').querySelector('.cmd'), text = code.textContent;
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents(code); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); document.execCommand('copy'); sel.removeAllRanges(); }
+  b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1600);
+}));
 }
 </script>
 </body>
