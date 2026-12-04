@@ -111,6 +111,11 @@ checking the download's checksum. The Download for Mac button gets you the same 
 to Applications, open it once, and the command works in new Terminal windows too. npm, uv/pipx and cargo give you the command only; the
 menu bar app comes with curl and Homebrew.
 
+Homebrew 6 and later ask you to OK each outside tap once. Installing with the full name above
+does that for Marathon. If Homebrew still says `abe238/tap` isn't trusted (usually because you
+added the tap before), run `brew trust abe238/tap` once and the notice goes away. To update
+later: `brew upgrade abe238/tap/marathon` (plain `marathon` is also the name of a game in Homebrew).
+
 Rather build it yourself? You need [Rust](https://rustup.rs), Apple's Command Line Tools
 (`xcode-select --install`), and `brew install just librsvg`. Then:
 
