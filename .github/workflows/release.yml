@@ -102,11 +102,22 @@ jobs:
         run: |
           if [ -z "$TOKEN" ]; then echo "::warning::Skipped Homebrew: add the HOMEBREW_TAP_TOKEN_MARATHON_APP (or HOMEBREW_TAP_TOKEN) repo secret, then re-run this job."; exit 0; fi
           git clone "https://x-access-token:${TOKEN}@github.com/abe238/homebrew-tap.git" tap
-          mkdir -p tap/Formula
-          sed -e "s/@VERSION@/$V/g" -e "s/@SHA256@/$SHA/g" packaging/homebrew/marathon.rb > tap/Formula/marathon.rb
+          # Marathon ships as a cask: no Command Line Tools needed, and the app lands in Applications.
+          mkdir -p tap/Casks
+          sed -e "s/@VERSION@/$V/g" -e "s/@SHA256@/$SHA/g" packaging/homebrew/marathon.rb > tap/Casks/marathon.rb
           cd tap
-          git add Formula/marathon.rb
-          if git diff --cached --quiet; then echo "Formula already at $V"; exit 0; fi
+          # Moving from the old formula: drop it and point old installs at the cask.
+          if [ -f Formula/marathon.rb ]; then git rm -q Formula/marathon.rb; fi
+          python3 - <<'PY'
+          import json, os
+          path = "tap_migrations.json"
+          data = json.load(open(path)) if os.path.exists(path) else {}
+          data["marathon"] = "abe238/tap/marathon"
+          json.dump(data, open(path, "w"), indent=2, sort_keys=True)
+          open(path, "a").write("\n")
+          PY
+          git add -A Casks/marathon.rb tap_migrations.json
+          if git diff --cached --quiet; then echo "Cask already at $V"; exit 0; fi
           git -c user.name="marathon-release" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "marathon $V"
           git push
 

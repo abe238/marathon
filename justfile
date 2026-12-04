@@ -121,7 +121,7 @@ release: bundle dmg
     shasum -a 256 "dist/{{asset}}" | cut -d' ' -f1 > "dist/{{asset}}.sha256"
     gh release create "v$v" "dist/{{asset}}" "dist/{{asset}}.sha256" dist/Marathon.dmg dist/Marathon.dmg.sha256 --title "Marathon $v" --generate-notes
     sed -e "s/@VERSION@/$v/g" -e "s/@SHA256@/$(cat dist/{{asset}}.sha256)/g" packaging/homebrew/marathon.rb > dist/marathon.rb
-    echo "released v$v; copy dist/marathon.rb to abe238/homebrew-tap Formula/marathon.rb"
+    echo "released v$v; copy dist/marathon.rb to abe238/homebrew-tap Casks/marathon.rb"
 
 # Publish the CLI to crates.io (cargo install marathon-cli), dependencies first.
 publish-crates:

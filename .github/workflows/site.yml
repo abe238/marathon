@@ -1,0 +1,31 @@
+# Publishes site/ to the gh-pages branch (marathon.abediaz.ai) whenever it
+# changes on main, so nobody has to push the site by hand.
+name: site
+on:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Push site/ to gh-pages
+        run: |
+          git fetch --depth=1 origin gh-pages
+          tree=$(git rev-parse HEAD:site)
+          if [ "$tree" = "$(git rev-parse FETCH_HEAD^{tree})" ]; then echo "gh-pages already matches"; exit 0; fi
+          commit=$(git -c user.name="marathon-site" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit-tree "$tree" -p FETCH_HEAD -m "Deploy site from ${GITHUB_SHA::7}")
+          git push origin "$commit:refs/heads/gh-pages"

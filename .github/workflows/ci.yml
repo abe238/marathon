@@ -23,3 +23,11 @@ jobs:
           components: clippy
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: The command survives a closed pipe
+        run: |
+          cargo build -p marathon-cli
+          # A reader that has already gone, like `marathon status | head -1`.
+          python3 -c 'import os, subprocess, sys
+          r, w = os.pipe(); os.close(r)
+          code = subprocess.run(["target/debug/marathon", "help"], stdout=w).returncode
+          print("exit", code); sys.exit(code)'
