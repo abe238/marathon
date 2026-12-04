@@ -22,3 +22,5 @@ Source = "https://github.com/abe238/marathon"
 
 [project.scripts]
 marathon = "marathon_mac:main"
+# Same command under the package name, so `uvx marathon-mac ...` works.
+marathon-mac = "marathon_mac:main"

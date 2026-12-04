@@ -13,7 +13,8 @@ class Marathon < Formula
   depends_on macos: :sonoma
 
   def install
-    prefix.install "Marathon.app"
+    # The archive holds only Marathon.app, so Homebrew unpacks into it: install its Contents.
+    (prefix/"Marathon.app").install "Contents"
     bin.install_symlink prefix/"Marathon.app/Contents/Helpers/marathon"
   end
 
