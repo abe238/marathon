@@ -85,6 +85,8 @@ marathon ai on                 # stay awake while AI agents or local models work
 marathon ai off                # stop doing that
 marathon ai check              # which AI tools are running, and how busy
 
+marathon update                # get the newest Marathon
+
 marathon help                  # all of the above, in plain words
 ```
 
@@ -128,6 +130,14 @@ Homebrew puts the app in Applications and needs no Command Line Tools. Installed
 Homebrew before 0.1.5? Switch once with
 `brew uninstall --formula marathon && brew install abe238/tap/marathon`.
 
+### Updating
+
+Run `marathon update`. It checks for a newer release and installs it the same way you got
+Marathon the first time, whether that was curl, the DMG, Homebrew, npm, pip, pipx, uv or cargo.
+A running session keeps running, the menu bar app comes right back, and if you're already on
+the newest one it just says so. (Using `npx` or `uvx`? Those keep their own copy, so add
+`@latest` once: `npx marathon-mac@latest status`.)
+
 Rather build it yourself? You need [Rust](https://rustup.rs), Apple's Command Line Tools
 (`xcode-select --install`), and `brew install just librsvg`. Then:
 
@@ -158,6 +168,10 @@ just install
   `~/.local/bin/marathon` to it, and if no shell profile mentions `~/.local/bin`, it adds one
   marked line to `~/.zprofile` (or `~/.bash_profile` for bash). It leaves Homebrew installs and
   any other `marathon` command alone.
+- `marathon update` asks GitHub for the newest release, then works out how Marathon was
+  installed from where the command lives (an app bundle, Homebrew, npm's or pip's folders,
+  `~/.cargo/bin`) and runs that tool's own upgrade. For curl and DMG installs it re-runs the
+  installer into the folder the app is already in.
 
 | Folder | What's inside |
 |---|---|

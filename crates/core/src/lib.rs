@@ -9,6 +9,7 @@ mod duration;
 mod keeper;
 pub mod protocol;
 pub mod rules;
+pub mod update;
 
 pub use duration::{ParseError, Until, format_clock, format_remaining, format_time};
 pub use jiff::{Timestamp, tz::TimeZone};

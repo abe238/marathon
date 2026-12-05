@@ -4,8 +4,12 @@
 #
 #   curl -fsSL https://marathon.abediaz.ai/install.sh | sh
 #
-# Set MARATHON_VERSION=0.1.3 to pin a version.
+# Set MARATHON_VERSION=0.1.3 to pin a version, or MARATHON_APP_DIR to put the
+# app somewhere else (`marathon update` uses it to update the app where it is).
 set -eu
+
+appdir="${MARATHON_APP_DIR:-$HOME/Applications}"
+app="$appdir/Marathon.app"
 
 repo="abe238/marathon"
 asset="Marathon-macos-arm64.tar.gz"
@@ -38,7 +42,9 @@ tar -xzf "$tmp/$asset" -C "$tmp"
 
 # Updating? Note any running session, so quitting the old app doesn't end it.
 resume=""
-if [ -x "$HOME/.local/bin/marathon" ] && st=$("$HOME/.local/bin/marathon" status --json 2>/dev/null); then
+old="$app/Contents/Helpers/marathon"
+[ -x "$old" ] || old="$HOME/.local/bin/marathon"
+if [ -x "$old" ] && st=$("$old" status --json 2>/dev/null); then
   field() { printf '%s' "$st" | plutil -extract "$1" raw -o - - 2>/dev/null || true; }
   mode=$(field session.mode)
   if [ -n "$mode" ]; then
@@ -51,17 +57,19 @@ fi
 osascript -e 'quit app id "com.github.abe238.marathon"' >/dev/null 2>&1 || true
 pkill -x Marathon >/dev/null 2>&1 || true
 
-mkdir -p "$HOME/Applications" "$HOME/.local/bin"
-rm -rf "$HOME/Applications/Marathon.app"
-mv "$tmp/Marathon.app" "$HOME/Applications/Marathon.app"
+mkdir -p "$appdir" "$HOME/.local/bin"
+rm -rf "$app"
+mv "$tmp/Marathon.app" "$app"
 # curl does not mark downloads as quarantined, but clear it anyway so the app opens with no prompt.
-xattr -dr com.apple.quarantine "$HOME/Applications/Marathon.app" 2>/dev/null || true
-ln -sf "$HOME/Applications/Marathon.app/Contents/Helpers/marathon" "$HOME/.local/bin/marathon"
+xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
+ln -sf "$app/Contents/Helpers/marathon" "$HOME/.local/bin/marathon"
 # A helper holds the session until the new app takes it over.
 # shellcheck disable=SC2086
 [ -n "$resume" ] && "$HOME/.local/bin/marathon" $resume >/dev/null 2>&1 || true
-open "$HOME/Applications/Marathon.app"
+open "$app"
 
+# `marathon update` says its own goodbye.
+[ -n "${MARATHON_UPDATING:-}" ] && exit 0
 say "Installed. Look for the shoe in your menu bar."
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) say "Try: marathon ai on" ;;
