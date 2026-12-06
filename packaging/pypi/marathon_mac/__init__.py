@@ -54,4 +54,6 @@ def _binary() -> Path:
 
 def main() -> None:
     binary = str(_binary())
-    os.execv(binary, [binary, *sys.argv[1:]])
+    # Tells `marathon update` which Python tool put it here.
+    env = {**os.environ, "MARATHON_VIA": "pypi", "MARATHON_PYTHON": sys.executable}
+    os.execve(binary, [binary, *sys.argv[1:]], env)

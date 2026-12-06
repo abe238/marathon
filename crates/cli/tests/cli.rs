@@ -208,6 +208,7 @@ fn help_explains_each_command() {
         "marathon while COMMAND",
         "marathon ai on",
         "marathon ai check",
+        "marathon update",
         "--display-sleep-ok",
     ] {
         assert!(all.contains(word), "{word} missing from help");
@@ -218,6 +219,7 @@ fn help_explains_each_command() {
         (&["help", "while"], "command's exit code"),
         (&["--help", "--", "x"], "command's exit code"),
         (&["help", "ai"], "marathon ai off"),
+        (&["update", "--help"], "Already on the newest one"),
     ] {
         let out = env.run(args);
         assert!(out.status.success());

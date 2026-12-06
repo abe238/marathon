@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use marathon_core::protocol::{Holder, Reply, Request, Status, from_line, to_line};
 use marathon_core::rules::Rules;
+use marathon_core::update::{self, Install};
 use marathon_core::{Mode, TimeZone, Timestamp, Until, ai, format_clock, format_remaining};
 use marathon_engine::Engine;
 use marathon_engine::ipc::{self, Server};
@@ -35,6 +36,8 @@ marathon: keep your Mac awake.
   marathon ai on               stay awake while AI agents or local models work
   marathon ai off              stop doing that
   marathon ai check            show which AI tools are running and how busy
+
+  marathon update              get the newest Marathon, however you installed it
 
 Add --display-sleep-ok to on or while to let the screen turn off while the
 Mac stays awake. `marathon help on` explains one command in more detail.
@@ -101,6 +104,15 @@ vLLM, …), including ones you install later. It counts them only while they
 are actually working, not just open, and lets the Mac sleep after 15 quiet
 minutes with the whole Mac under 10% CPU. Change those numbers, or pick just
 agents or just local AI, in the menu bar app's Triggers window.
+"
+        }
+        "update" | "upgrade" => {
+            "\
+marathon update
+
+Check for a newer Marathon and install it the same way you got it: Homebrew,
+the curl one-liner or the DMG, npm, pip, pipx, uv or cargo. A session that's
+running keeps running. Already on the newest one? It says so and does nothing.
 "
         }
         _ => return None,
@@ -207,6 +219,7 @@ fn run(args: Vec<String>) -> Result<ExitCode, String> {
                 )),
             };
         }
+        "update" | "upgrade" => return no_extra(rest).and_then(|()| update()),
         "status" => no_extra(rest)
             .and_then(|()| ask(&Request::Status))?
             .unwrap_or_else(Status::idle),
@@ -281,6 +294,231 @@ fn set_ai(on: bool) -> Result<ExitCode, String> {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `marathon update`: finds the newest release and installs it the way
+/// this copy was installed.
+fn update() -> Result<ExitCode, String> {
+    let current = env!("CARGO_PKG_VERSION");
+    let latest = latest_version()?;
+    if !update::is_newer(&latest, current) {
+        say!("Already up to date: you have Marathon {current}, the newest one. Go touch grass.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    say!("Marathon {latest} is out (you have {current}). Lacing up...");
+    let exe = std::env::current_exe()
+        .and_then(|e| e.canonicalize())
+        .map_err(|e| format!("can't tell where Marathon lives: {e}"))?;
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let hints = update::Hints {
+        via: var("MARATHON_VIA").and_then(|v| v.into_string().ok()),
+        python: var("MARATHON_PYTHON").and_then(|v| v.into_string().ok()),
+        cargo_home: var("CARGO_HOME").map(Into::into),
+        home: var("HOME").map(Into::into),
+    };
+    let install = update::detect(&exe, &hints, brew_has_cask);
+    let curl_line = "curl -fsSL https://marathon.abediaz.ai/install.sh | sh";
+    let done = match &install {
+        Install::BrewCask => {
+            let before = ask(&Request::Status).ok().flatten();
+            step(
+                "Updating with Homebrew",
+                "brew",
+                &["upgrade", "--cask", update::BREW_CASK],
+            )?;
+            // Homebrew quits the app to swap it: bring it and any session back.
+            resume(&exe, before.as_ref());
+            true
+        }
+        Install::BrewFormula => {
+            say!("You have the old Homebrew version, so this swaps it for the new one.");
+            step(
+                "Updating with Homebrew",
+                "brew",
+                &["uninstall", "--formula", "marathon"],
+            )?;
+            step(
+                "Installing the new one",
+                "brew",
+                &["install", update::BREW_CASK],
+            )?;
+            false
+        }
+        Install::App { folder } => {
+            let folder = folder.to_string_lossy().into_owned();
+            say!("Downloading the new app...");
+            let ok = Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    &format!("/usr/bin/curl -fsSL {} | /bin/sh", INSTALL_SCRIPT),
+                ])
+                .env("MARATHON_APP_DIR", &folder)
+                .env("MARATHON_UPDATING", "1")
+                .status()
+                .is_ok_and(|s| s.success());
+            if !ok {
+                return Err(format!(
+                    "the update didn't finish (the message above says why). You can also run: {curl_line}"
+                ));
+            }
+            true
+        }
+        Install::NpmGlobal => {
+            step(
+                "Updating with npm",
+                "npm",
+                &["install", "--global", "marathon-mac@latest"],
+            )?;
+            true
+        }
+        Install::Pip { python } => {
+            step(
+                "Updating with pip",
+                python,
+                &["-m", "pip", "install", "--upgrade", "marathon-mac"],
+            )?;
+            false
+        }
+        Install::Pipx => {
+            step("Updating with pipx", "pipx", &["upgrade", "marathon-mac"])?;
+            false
+        }
+        Install::UvTool => {
+            step(
+                "Updating with uv",
+                "uv",
+                &["tool", "upgrade", "marathon-mac"],
+            )?;
+            false
+        }
+        Install::Cargo => {
+            say!("cargo builds it from scratch, so this takes a minute or two.");
+            step("Updating with cargo", "cargo", &["install", "marathon-cli"])?;
+            true
+        }
+        Install::Npx => {
+            return manual(
+                "npx keeps its own copy. Add @latest once and it grabs the new one: \
+                 npx marathon-mac@latest status",
+            );
+        }
+        Install::Uvx => {
+            return manual(
+                "uvx keeps its own copy. Add @latest once and it grabs the new one: \
+                 uvx marathon-mac@latest status",
+            );
+        }
+        Install::NpmLocal => {
+            return manual(
+                "This copy came with a project's npm packages. In that project, run: \
+                 npm install marathon-mac@latest",
+            );
+        }
+        Install::Python => {
+            return manual(
+                "Update the marathon-mac package with whatever installed it, like \
+                 uv tool upgrade marathon-mac or pipx upgrade marathon-mac",
+            );
+        }
+        Install::Unknown => {
+            return manual(&format!(
+                "Couldn't tell how Marathon got onto this Mac. This gets you the newest app \
+                 and command: {curl_line}"
+            ));
+        }
+    };
+    // Where the update replaces the command in place, check it took.
+    let now = if done { version_of(&exe) } else { None };
+    match now {
+        Some(v) if v != latest => say!(
+            "The update ran, but this Mac still has {v}. Fresh releases can take a few minutes \
+             to reach every store, so try again in a bit."
+        ),
+        _ => say!("Done. You're on Marathon {latest}. Stretch, hydrate, carry on."),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+const INSTALL_SCRIPT: &str = "https://marathon.abediaz.ai/install.sh";
+
+/// The newest release, from where GitHub's "latest" page redirects.
+fn latest_version() -> Result<String, String> {
+    let out = Command::new("/usr/bin/curl")
+        .args(["-fsSIL", "-o", "/dev/null", "-w", "%{url_effective}"])
+        .arg(update::LATEST_URL)
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("can't check for updates: {e}"))?;
+    let url = String::from_utf8_lossy(&out.stdout);
+    update::version_from_url(&url)
+        .filter(|_| out.status.success())
+        .ok_or_else(|| "can't reach GitHub to check for updates. Online?".into())
+}
+
+/// Whether Homebrew installed the Marathon cask (not the game).
+fn brew_has_cask() -> bool {
+    Command::new("brew")
+        .args(["list", "--cask", "--full-name"])
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .any(|l| l.trim() == update::BREW_CASK)
+        })
+}
+
+/// Runs one update command, showing its output as it goes.
+fn step(what: &str, program: &str, args: &[&str]) -> Result<(), String> {
+    say!("{what}...");
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .map_err(|e| format!("can't run {program}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the update didn't finish (the message above says why). To try by hand: {program} {}",
+            args.join(" ")
+        ))
+    }
+}
+
+/// Explains what to do when Marathon can't update itself from here.
+fn manual(how: &str) -> Result<ExitCode, String> {
+    say!("{how}");
+    Ok(ExitCode::from(1))
+}
+
+/// The version the command at `exe` reports.
+fn version_of(exe: &std::path::Path) -> Option<String> {
+    let out = Command::new(exe).arg("--version").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.split_whitespace().nth(1).map(str::to_string)
+}
+
+/// After the app was swapped out: restart the session it held, if any,
+/// then reopen it, which takes the session over.
+fn resume(exe: &std::path::Path, before: Option<&Status>) {
+    let Some(before) = before.filter(|s| s.holder == Some(Holder::App)) else {
+        return;
+    };
+    if let Some(session) = &before.session {
+        let mut args = vec!["on".to_string()];
+        if let Some(secs) = before.remaining_secs {
+            args.push(format!("{secs}s"));
+        }
+        if session.mode == Mode::System {
+            args.push("--display-sleep-ok".into());
+        }
+        let _ = Command::new(exe)
+            .args(&args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    open_app();
 }
 
 fn no_extra(rest: &[&str]) -> Result<(), String> {

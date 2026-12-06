@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "marathon-mac"
-version = "0.1.5"
+version = "0.1.6"
 description = "Keep your Mac awake while AI agents and local models work. The marathon command, prebuilt."
 readme = "README.md"
 license = "Apache-2.0"

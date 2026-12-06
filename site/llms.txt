@@ -9,5 +9,6 @@
 - `marathon off`: let the Mac sleep again. `marathon status` says what it is doing (`--json` for scripts).
 - `marathon while COMMAND`: keep awake only while COMMAND runs; returns its exit code. Use this around long agent runs, builds and backups, e.g. `marathon while claude` (awake for the whole Claude Code session) or `marathon while npm run build`.
 - `marathon ai on` / `marathon ai off`: stay awake while AI agents or local models are working; `marathon ai check` shows what it sees.
+- `marathon update`: install the newest Marathon the same way it was installed (curl, DMG, Homebrew, npm, pip, pipx, uv or cargo). Says so if it's already up to date.
 - `--display-sleep-ok` (with `on` or `while`): let the screen sleep, keep the Mac awake.
 - Older forms still work: `marathon -- COMMAND`, `-s`, `marathon toggle`.
